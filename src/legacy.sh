@@ -831,9 +831,28 @@ prepareWin9xInstall() {
   local temp="$TMP/win9x"
   local config="$temp/CONFIG.SYS"
   local autoexec="$temp/AUTOEXEC.BAT"
+  local reboot="$temp/REBOOT.COM"
 
   rm -rf "$temp" || return 1
   mkdir -p "$temp" || return 1
+
+  if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
+    error "Failed to locate FDISK.EXE in $desc boot image!"
+    return 1
+  fi
+
+  local format
+  format=$(find "$target" -maxdepth 1 -type f -iname 'FORMAT.COM' -print -quit) || return 1
+
+  if [ -z "$format" ]; then
+    error "Failed to locate FORMAT.COM in $desc Setup folder!"
+    return 1
+  fi
+
+  # The OEM CD boot image has no RAM drive, so provide the only helper we
+  # need ourselves. This five-byte DOS program performs a BIOS cold reboot.
+  printf '\352\000\000\377\377' > "$reboot" || return 1
+  mcopy -o -i "$boot" "$reboot" ::REBOOT.COM >/dev/null 2>&1 || return 1
 
   if ! mcopy -i "$boot" ::CONFIG.SYS "$config" >/dev/null 2>&1; then
     error "Failed to extract CONFIG.SYS from $desc boot image!"
@@ -874,17 +893,18 @@ prepareWin9xInstall() {
   {
     head -n "$((line - 1))" "$autoexec"
     cat <<'EOF'
-if "%RAMD%"=="C" goto DOCKUR_PARTITION
-if exist C:\DOCKUR98.TAG goto DOCKUR_SETUP
-%RAMD%:\FORMAT.COM C: /AUTOTEST /U
-if not exist C:\NUL goto QUIT
-echo.>C:\DOCKUR98.TAG
+if exist C:\DOCKUR98.TAG goto DOCKUR_RESUME
+FORMAT.COM C: /AUTOTEST /U
+if exist C:\NUL goto DOCKUR_SETUP
+A:\FDISK.EXE 1 /PRI:65535
+A:\REBOOT.COM
+goto QUIT
 :DOCKUR_SETUP
+echo.>C:\DOCKUR98.TAG
 SETUP.EXE /IE /NF /IS /IQ
 goto QUIT
-:DOCKUR_PARTITION
-A:\FDISK.EXE 1 /PRI:65535
-%RAMD%:\RESTART.COM
+:DOCKUR_RESUME
+OEMSETUP.EXE /K "/IE /NF"
 goto QUIT
 EOF
     tail -n "+$((line + 1))" "$autoexec"
