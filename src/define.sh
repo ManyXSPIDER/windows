@@ -1046,23 +1046,13 @@ isLegacy() {
   return 1
 }
 
-supportsPreparation() {
+supportsUnattended() {
 
   local id="$1"
 
   case "${id,,}" in
     "win98"* )
       return 0 ;;
-  esac
-
-  supportsUnattended "$id"
-}
-
-supportsUnattended() {
-
-  local id="$1"
-
-  case "${id,,}" in
     "win9"* | "winnt4"* | "reactos" )
       return 1 ;;
   esac
@@ -1091,7 +1081,7 @@ supportsXML() {
   supportsUnattended "$id" || return 1
 
   case "${id,,}" in
-    "win2k"* | "winxp"* | "win2003"* )
+    "win98"* | "win2k"* | "winxp"* | "win2003"* )
       return 1 ;;
   esac
 
