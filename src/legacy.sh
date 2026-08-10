@@ -759,7 +759,7 @@ prepareLegacyInstall() {
 
   case "${id,,}" in
     "win9"* )
-      prepareWin9xInstall "$iso" "$dir" "$desc" || return 1 ;;
+      prepareWin9xInstall "$id" "$iso" "$dir" "$desc" || return 1 ;;
     "win2k"* )
       prepareSIFInstall "$iso" "$dir" "$desc" "2k" || return 1 ;;
     "winxp"* )
@@ -772,6 +772,81 @@ prepareLegacyInstall() {
 }
 
 prepareWin9xInstall() {
+
+  local id="$1"
+  local dir="$3"
+  local desc="$4"
+
+  # Only Windows 98 is prepared automatically for now. Keep the shared Win9x
+  # path available for other releases without changing their existing behavior.
+  [[ "${id,,}" == "win98"* ]] || return 0
+
+  local boot
+  boot=$(find "$dir" -maxdepth 2 -type f -iname 'Boot-1.44M.img' -print -quit) || return 1
+
+  if [ -z "$boot" ]; then
+    error "Failed to locate the Windows 98 boot image in $desc ISO image!"
+    return 1
+  fi
+
+  ETFS="${boot#"$dir/"}"
+
+  local msg="Preparing $desc boot image..."
+  info "$msg" && html "$msg"
+
+  # JO.SYS displays the initial hard-disk/CD-ROM boot menu before CONFIG.SYS.
+  # Removing it makes the floppy-emulation image continue directly into its
+  # normal Windows 98 startup menu.
+  if mdir -i "$boot" ::JO.SYS >/dev/null 2>&1; then
+    mattrib -i "$boot" -h -s -r ::JO.SYS >/dev/null 2>&1 || return 1
+    mdel -i "$boot" ::JO.SYS >/dev/null 2>&1 || return 1
+  fi
+
+  local temp="$TMP/win9x"
+  local config="$temp/CONFIG.SYS"
+  local autoexec="$temp/AUTOEXEC.BAT"
+
+  rm -rf "$temp" || return 1
+  mkdir -p "$temp" || return 1
+
+  if ! mcopy -i "$boot" ::CONFIG.SYS "$config" >/dev/null 2>&1; then
+    error "Failed to extract CONFIG.SYS from $desc boot image!"
+    return 1
+  fi
+
+  dos2unix "$config" >/dev/null 2>&1 || return 1
+
+  if ! grep -Eqi '^[[:space:]]*menudefault[[:space:]]*=[[:space:]]*SETUP_CD[[:space:]]*,[[:space:]]*[0-9]+[[:space:]]*$' "$config"; then
+    error "Failed to locate the Windows 98 Setup menu in $desc boot image!"
+    return 1
+  fi
+
+  sed -i -E \
+    's|^[[:space:]]*menudefault[[:space:]]*=[[:space:]]*SETUP_CD[[:space:]]*,[[:space:]]*[0-9]+[[:space:]]*$|menudefault=SETUP_CD,0|I' \
+    "$config" || return 1
+
+  unix2dos "$config" >/dev/null 2>&1 || return 1
+  mcopy -o -i "$boot" "$config" ::CONFIG.SYS >/dev/null 2>&1 || return 1
+
+  if ! mcopy -i "$boot" ::AUTOEXEC.BAT "$autoexec" >/dev/null 2>&1; then
+    error "Failed to extract AUTOEXEC.BAT from $desc boot image!"
+    return 1
+  fi
+
+  dos2unix "$autoexec" >/dev/null 2>&1 || return 1
+
+  if grep -Eqi '^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$' "$autoexec"; then
+    sed -i -E \
+      's|^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$|OEMSETUP.EXE /K "/IE /NF /IS /IQ"|I' \
+      "$autoexec" || return 1
+  fi
+
+  unix2dos "$autoexec" >/dev/null 2>&1 || return 1
+  mcopy -o -i "$boot" "$autoexec" ::AUTOEXEC.BAT >/dev/null 2>&1 || return 1
+
+  if ! rm -rf "$temp"; then
+    warn "failed to clean temporary Windows 98 boot files!"
+  fi
 
   return 0
 }
