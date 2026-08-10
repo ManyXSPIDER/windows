@@ -861,11 +861,36 @@ prepareWin9xInstall() {
 
   dos2unix "$autoexec" >/dev/null 2>&1 || return 1
 
-  if grep -Eqi '^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$' "$autoexec"; then
-    sed -i -E \
-      's|^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$|OEMSETUP.EXE /K "/IE /NF /IS /IQ"|I' \
-      "$autoexec" || return 1
+  local line
+  line=$(grep -Ein -m 1 '^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$' "$autoexec" | cut -d: -f1) || line=""
+
+  if [ -z "$line" ]; then
+    error "Failed to locate the Windows 98 Setup command in $desc boot image!"
+    return 1
   fi
+
+  local patched="$temp/AUTOEXEC.NEW"
+
+  {
+    head -n "$((line - 1))" "$autoexec"
+    cat <<'EOF'
+if "%RAMD%"=="C" goto DOCKUR_PARTITION
+if exist C:\DOCKUR98.TAG goto DOCKUR_SETUP
+%RAMD%:\FORMAT.COM C: /AUTOTEST /U
+if not exist C:\NUL goto QUIT
+echo.>C:\DOCKUR98.TAG
+:DOCKUR_SETUP
+SETUP.EXE /IE /NF /IS /IQ
+goto QUIT
+:DOCKUR_PARTITION
+A:\FDISK.EXE 1 /PRI:65535
+%RAMD%:\RESTART.COM
+goto QUIT
+EOF
+    tail -n "+$((line + 1))" "$autoexec"
+  } > "$patched" || return 1
+
+  mv -f "$patched" "$autoexec" || return 1
 
   unix2dos "$autoexec" >/dev/null 2>&1 || return 1
   mcopy -o -i "$boot" "$autoexec" ::AUTOEXEC.BAT >/dev/null 2>&1 || return 1
