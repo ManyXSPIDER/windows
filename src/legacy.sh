@@ -854,15 +854,16 @@ prepareWin9xInstall() {
     '\x01\x03\xcd\x13\x72\x0a\xb8\x00\x4c\xcd\x21\xb8\x02\x4c\xcd\x21' \
     '\xb8\x03\x4c\xcd\x21' > "$partition" || return 1
 
-  # NEXTBOOT.COM replaces only the first four bytes of the MBR boot program
-  # with INT 18h followed by an infinite loop. SeaBIOS handles INT 18h by
-  # trying the next configured boot device, while the partition table remains
-  # untouched. FDISK /MBR restores the normal MBR once Setup has made C: bootable.
+  # NEXTBOOT.COM installs a valid temporary MBR before FDISK creates the
+  # partition. Its boot code invokes INT 18h so SeaBIOS continues with the next
+  # boot device after FDISK's forced reboot. The 55 AA signature makes FDISK
+  # preserve this MBR program while updating only the partition table.
   printf '%b' \
     '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
-    '\x72\x25\xc6\x06\x00\x02\xcd\xc6\x06\x01\x02\x18\xc7\x06\x02\x02' \
-    '\xeb\xfe\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x03\xcd\x13' \
-    '\x72\x05\xb8\x00\x4c\xcd\x21\xb8\x01\x4c\xcd\x21' > "$nextboot" || return 1
+    '\x72\x2b\xc6\x06\x00\x02\xcd\xc6\x06\x01\x02\x18\xc7\x06\x02\x02' \
+    '\xeb\xfe\xc7\x06\xfe\x03\x55\xaa\xbb\x00\x02\xb9\x01\x00\xba\x80' \
+    '\x00\xb8\x01\x03\xcd\x13\x72\x05\xb8\x00\x4c\xcd\x21\xb8\x01\x4c' \
+    '\xcd\x21' > "$nextboot" || return 1
 
   # A far jump to the BIOS reset vector, used whenever DOS must restart after
   # changing the partition table or restoring the normal MBR.
@@ -926,25 +927,16 @@ prepareWin9xInstall() {
     cat <<'EOF'
 A:\PART.COM
 if errorlevel 3 goto QUIT
-if errorlevel 2 goto DOCKUR_ACTIVE
-if errorlevel 1 goto DOCKUR_FORMAT
-A:\FDISK.EXE 1 /PRI:65535 /Q
-A:\PART.COM -
-if errorlevel 1 goto QUIT
+if errorlevel 1 goto DOCKUR_PARTITIONED
 A:\NEXTBOOT.COM
 if errorlevel 1 goto QUIT
-A:\REBOOT.COM
+A:\FDISK.EXE 1 /PRI:65535
 goto QUIT
-:DOCKUR_FORMAT
-if exist C:\DOCKUR98.TAG goto DOCKUR_ACTIVATE
+:DOCKUR_PARTITIONED
+if exist C:\DOCKUR98.TAG goto DOCKUR_ACTIVE
 FORMAT.COM C: /AUTOTEST /U
 if errorlevel 1 goto QUIT
 echo.>C:\DOCKUR98.TAG
-:DOCKUR_ACTIVATE
-A:\PART.COM +
-if errorlevel 1 goto QUIT
-SETUP.EXE /IE /NF /IS /IQ
-goto QUIT
 :DOCKUR_ACTIVE
 if not exist C:\IO.SYS goto DOCKUR_SETUP
 A:\FDISK.EXE /MBR
