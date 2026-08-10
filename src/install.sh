@@ -172,7 +172,7 @@ configureMachine() {
     return 82
   fi
 
-  if ! supportsUnattended "$DETECTED"; then
+  if ! supportsPreparation "$DETECTED"; then
 
     skipUnattended "$dir" "$iso" "$boot" "N" || {
       error "Failed to fall back to manual installation!"
@@ -799,8 +799,8 @@ needsExtraction() {
     return 0
   fi
 
-  # Media without unattended support boots directly from the original ISO.
-  if ! supportsUnattended "$id"; then
+  # Media without automatic preparation boots directly from the original ISO.
+  if ! supportsPreparation "$id"; then
     return 1
   fi
 
