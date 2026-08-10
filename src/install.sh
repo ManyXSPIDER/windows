@@ -80,8 +80,12 @@ selectWindowsImage() {
       return 70
     fi
 
-    if ! needsExtraction "$DETECTED" "$iso"; then
-      return 0
+    if ! needsExtraction "$iso"; then
+
+      if ! supportsUnattended "$DETECTED" || supportsXML "$DETECTED"; then
+        return 0
+      fi
+
     fi
 
     if ! extractImage "$iso" "$dir" "$VERSION"; then
@@ -96,7 +100,7 @@ selectWindowsImage() {
   fi
 
   # Inspect unknown bootable media directly before falling back to extraction.
-  if isDirectImage "$iso"; then
+  if ! needsExtraction "$iso"; then
 
     detectIsoImage "$iso" && return 0
 
@@ -172,7 +176,7 @@ configureMachine() {
     return 82
   fi
 
-  if ! supportsPreparation "$DETECTED"; then
+  if ! supportsUnattended "$DETECTED"; then
 
     skipUnattended "$dir" "$iso" "$boot" "N" || {
       error "Failed to fall back to manual installation!"
@@ -207,7 +211,7 @@ prepareWindowsImage() {
     fi
 
     # Bootable ISOs can be reused unchanged with the generated setup image.
-    if (( ! extracted )) && isDirectImage "$iso"; then
+    if (( ! extracted )) && ! needsExtraction "$iso"; then
 
       useOriginalImage "$iso" || {
         error "Failed to preserve the original installation image!"
@@ -429,7 +433,7 @@ skipUnattended() {
 
   # Standalone ESD files and nested archives are not directly bootable media,
   # so they cannot use the manual-install fallback.
-  if ! isDirectImage "$iso"; then
+  if needsExtraction "$iso"; then
     error "Failed to boot \"$iso\" because it is not a directly bootable ISO image!"
     return 1
   fi
@@ -723,11 +727,11 @@ hasImage() {
   [ -f "$iso" ] && [ -s "$iso" ]
 }
 
-isDirectImage() {
+needsExtraction() {
 
   local iso="$1"
 
-  ! enabled "${UNPACK:-}" && [[ "${iso,,}" != *.esd ]]
+  enabled "${UNPACK:-}" || [[ "${iso,,}" == *.esd ]]
 }
 
 useOriginalImage() {
@@ -787,30 +791,6 @@ setImage() {
 
   warn "the answer file for $desc was not found ($DETECTED.xml), $FB."
   return 0
-}
-
-needsExtraction() {
-
-  local id="$1"
-  local iso="$2"
-
-  # Nested archives must be extracted before they can be prepared.
-  if ! isDirectImage "$iso"; then
-    return 0
-  fi
-
-  # Media without automatic preparation boots directly from the original ISO.
-  if ! supportsPreparation "$id"; then
-    return 1
-  fi
-
-  # SIF-based legacy installers must be extracted and rebuilt.
-  if ! supportsXML "$id"; then
-    return 0
-  fi
-
-  # Modern bootable ISOs can use the original media with a setup overlay.
-  return 1
 }
 
 detectImage() {
