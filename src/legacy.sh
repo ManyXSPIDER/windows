@@ -7,24 +7,13 @@ setMachine() {
   local iso="$2"
   local dir="$3"
   local desc="$4"
-  local version=""
 
-  case "${id,,}" in
-    "win2k"* )   version="2k" ;;
-    "winxp"* )   version="xp" ;;
-    "win2003"* ) version="2k3" ;;
-  esac
+  if isLegacy "$id"; then
 
-  if [ -n "$version" ]; then
-
-    if ! legacyInstall "$iso" "$dir" "$desc" "$version"; then
+    if ! prepareLegacyInstall "$id" "$iso" "$dir" "$desc"; then
       error "Failed to prepare $desc ISO!"
       return 1
     fi
-
-  fi
-
-  if isLegacy "$id"; then
 
     writeState "mode" "windows_legacy" || return 1
 
@@ -761,7 +750,33 @@ disableAutoReboot() {
   return 0
 }
 
-legacyInstall() {
+prepareLegacyInstall() {
+
+  local id="$1"
+  local iso="$2"
+  local dir="$3"
+  local desc="$4"
+
+  case "${id,,}" in
+    "win9"* )
+      prepareWin9xInstall "$iso" "$dir" "$desc" || return 1 ;;
+    "win2k"* )
+      prepareSIFInstall "$iso" "$dir" "$desc" "2k" || return 1 ;;
+    "winxp"* )
+      prepareSIFInstall "$iso" "$dir" "$desc" "xp" || return 1 ;;
+    "win2003"* )
+      prepareSIFInstall "$iso" "$dir" "$desc" "2k3" || return 1 ;;
+  esac
+
+  return 0
+}
+
+prepareWin9xInstall() {
+
+  return 0
+}
+
+prepareSIFInstall() {
 
   local dir="$2"
   local desc="$3"
