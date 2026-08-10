@@ -865,9 +865,9 @@ prepareWin9xInstall() {
     '\x00\xb8\x01\x03\xcd\x13\x72\x05\xb8\x00\x4c\xcd\x21\xb8\x01\x4c' \
     '\xcd\x21' > "$nextboot" || return 1
 
-  # A far jump to the BIOS reset vector, used whenever DOS must restart after
-  # changing the partition table or restoring the normal MBR.
-  printf '%b' '\xea\x00\x00\xff\xff' > "$reboot" || return 1
+  # INT 19h restarts only the SeaBIOS boot phase, avoiding a full POST while
+  # still letting DOS reload after partition changes or continue from the HDD.
+  printf '%b' '\xcd\x19\xcd\x20' > "$reboot" || return 1
 
   mcopy -o -i "$boot" "$partition" ::PART.COM >/dev/null 2>&1 || return 1
   mcopy -o -i "$boot" "$nextboot" ::NEXTBOOT.COM >/dev/null 2>&1 || return 1
@@ -935,7 +935,12 @@ if errorlevel 1 goto DOCKUR_FORMAT
 A:\NEXTBOOT.COM
 if errorlevel 1 goto DOCKUR_NEXTBOOT_ERROR
 echo Preparing Windows 98 disk, please wait...
-A:\FDISK.EXE 1 /PRI:1024 /ACTOK
+A:\FDISK.EXE 1 /PRI:1024 /ACTOK /Q
+A:\PART.COM
+if errorlevel 3 goto DOCKUR_PART_ERROR
+if not errorlevel 1 goto DOCKUR_PART_ERROR
+FORMAT.COM C: /AUTOTEST /U
+if not errorlevel 1 goto DOCKUR_FORMAT_DONE
 A:\PART.COM -
 if errorlevel 1 goto DOCKUR_PART_ERROR
 A:\REBOOT.COM
@@ -943,6 +948,7 @@ goto QUIT
 :DOCKUR_FORMAT
 FORMAT.COM C: /AUTOTEST /U
 if errorlevel 1 goto DOCKUR_FORMAT_ERROR
+:DOCKUR_FORMAT_DONE
 echo.>C:\DOCKUR98.TAG
 A:\PART.COM +
 if errorlevel 1 goto DOCKUR_PART_ERROR
