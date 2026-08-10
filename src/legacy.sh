@@ -925,33 +925,54 @@ prepareWin9xInstall() {
   {
     head -n "$((line - 1))" "$autoexec"
     cat <<'EOF'
+echo [01]
 A:\PART.COM
-if errorlevel 3 goto QUIT
-if errorlevel 1 goto DOCKUR_PARTITIONED
-A:\NEXTBOOT.COM
-if errorlevel 1 goto DOCKUR_NEXTBOOT_ERROR
-A:\FDISK.EXE 1 /PRI:65535
-A:\PART.COM
+echo [02]
 if errorlevel 3 goto DOCKUR_PART_ERROR
-if errorlevel 1 goto DOCKUR_REBOOT
- echo Failed to create the Windows 98 partition.
-goto QUIT
-:DOCKUR_REBOOT
+if errorlevel 2 goto DOCKUR_ACTIVE
+if errorlevel 1 goto DOCKUR_FORMAT
+echo [03]
+A:\NEXTBOOT.COM
+echo [04]
+if errorlevel 1 goto DOCKUR_NEXTBOOT_ERROR
+echo [05]
+A:\FDISK.EXE 1 /PRI:65535
+echo [06]
+A:\PART.COM -
+echo [07]
+if errorlevel 1 goto DOCKUR_PART_ERROR
+echo [08]
 A:\REBOOT.COM
+echo [09]
 goto QUIT
-:DOCKUR_PARTITIONED
-if exist C:\DOCKUR98.TAG goto DOCKUR_ACTIVE
+:DOCKUR_FORMAT
+echo [10]
 FORMAT.COM C: /AUTOTEST /U
+echo [11]
 if errorlevel 1 goto DOCKUR_FORMAT_ERROR
 echo.>C:\DOCKUR98.TAG
+echo [12]
+A:\PART.COM +
+echo [13]
+if errorlevel 1 goto DOCKUR_PART_ERROR
+goto DOCKUR_SETUP
 :DOCKUR_ACTIVE
+echo [14]
+if not exist C:\DOCKUR98.TAG goto DOCKUR_SETUP
+echo [15]
 if not exist C:\IO.SYS goto DOCKUR_SETUP
+echo [16]
 A:\FDISK.EXE /MBR
+echo [17]
 if errorlevel 1 goto DOCKUR_MBR_ERROR
+echo [18]
 A:\REBOOT.COM
+echo [19]
 goto QUIT
 :DOCKUR_SETUP
+echo [20]
 SETUP.EXE /IE /NF /IS /IQ
+echo [21]
 goto QUIT
 :DOCKUR_NEXTBOOT_ERROR
 echo Failed to prepare the temporary Windows 98 boot record.
