@@ -518,12 +518,6 @@ printEdition() {
       ;;
     "winxp"* )
       edition="Professional" ;;
-    "win95"* )
-      edition="OSR 2.5" ;;
-    "win98"* )
-      edition="Second Edition" ;;
-    "win9x"* )
-      edition="" ;;
     "winnt4"* )
       edition="Workstation" ;;
     "win2019-hv"* )
