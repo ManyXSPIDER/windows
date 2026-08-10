@@ -197,6 +197,17 @@ prepareWindowsImage() {
   local dir="$2"
   local boot="$3"
 
+  if [[ "${DETECTED,,}" == "win98"* ]] && [ -s "$STORAGE/boot.img" ]; then
+
+    removeImage "$iso" || {
+      error "Failed to remove the source installation image!"
+      return 96
+    }
+
+    BOOT="$STORAGE/boot.img"
+    return 0
+  fi
+
   # Keep all run-specific automation on the setup image for XML-capable media.
   if supportsXML "$DETECTED"; then
 
@@ -547,6 +558,12 @@ skipInstall() {
       return 1
 
     fi
+  fi
+
+  if [[ "${VERSION,,}" == "win98"* ]] &&
+    [ -n "$previousBase" ] && [ -s "$STORAGE/boot.img" ]; then
+    BOOT="$STORAGE/boot.img"
+    return 0
   fi
 
   hasData && [ -f "$marker" ] && return 0
