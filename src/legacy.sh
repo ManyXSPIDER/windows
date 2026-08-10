@@ -836,13 +836,14 @@ prepareWin9xInstall() {
   mkdir -p "$temp" || return 1
 
   local partition="$temp/PART.COM"
+  local nextboot="$temp/NEXTBOOT.COM"
   local reboot="$temp/REBOOT.COM"
 
   # PART.COM is a tiny real-mode helper used only during Windows 98 Setup.
   # With no argument it reports the first MBR partition state via ERRORLEVEL:
   # 0 = missing, 1 = inactive, 2 = active, 3 = disk I/O error. Passing + or -
-  # sets or clears its active flag. This keeps the intermediate FDISK reboot
-  # booting from CD without changing QEMU's persistent boot order.
+  # sets or clears its active flag so AUTOEXEC.BAT can track the preparation
+  # stage without storing state outside the guest disk.
   printf '%b' \
     '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
     '\x72\x5e\xbe\x81\x00\x80\x3c\x20\x75\x03\x46\xeb\xf8\x8a\x04\x3c' \
@@ -853,11 +854,22 @@ prepareWin9xInstall() {
     '\x01\x03\xcd\x13\x72\x0a\xb8\x00\x4c\xcd\x21\xb8\x02\x4c\xcd\x21' \
     '\xb8\x03\x4c\xcd\x21' > "$partition" || return 1
 
-  # A far jump to the BIOS reset vector, used after the partition has been
-  # created and deliberately marked inactive.
+  # NEXTBOOT.COM replaces only the first four bytes of the MBR boot program
+  # with INT 18h followed by an infinite loop. SeaBIOS handles INT 18h by
+  # trying the next configured boot device, while the partition table remains
+  # untouched. FDISK /MBR restores the normal MBR once Setup has made C: bootable.
+  printf '%b' \
+    '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
+    '\x72\x25\xc6\x06\x00\x02\xcd\xc6\x06\x01\x02\x18\xc7\x06\x02\x02' \
+    '\xeb\xfe\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x03\xcd\x13' \
+    '\x72\x05\xb8\x00\x4c\xcd\x21\xb8\x01\x4c\xcd\x21' > "$nextboot" || return 1
+
+  # A far jump to the BIOS reset vector, used whenever DOS must restart after
+  # changing the partition table or restoring the normal MBR.
   printf '%b' '\xea\x00\x00\xff\xff' > "$reboot" || return 1
 
   mcopy -o -i "$boot" "$partition" ::PART.COM >/dev/null 2>&1 || return 1
+  mcopy -o -i "$boot" "$nextboot" ::NEXTBOOT.COM >/dev/null 2>&1 || return 1
   mcopy -o -i "$boot" "$reboot" ::REBOOT.COM >/dev/null 2>&1 || return 1
 
   if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
@@ -914,10 +926,12 @@ prepareWin9xInstall() {
     cat <<'EOF'
 A:\PART.COM
 if errorlevel 3 goto QUIT
-if errorlevel 2 goto DOCKUR_RESUME
+if errorlevel 2 goto DOCKUR_ACTIVE
 if errorlevel 1 goto DOCKUR_FORMAT
 A:\FDISK.EXE 1 /PRI:65535 /Q
 A:\PART.COM -
+if errorlevel 1 goto QUIT
+A:\NEXTBOOT.COM
 if errorlevel 1 goto QUIT
 A:\REBOOT.COM
 goto QUIT
@@ -931,9 +945,14 @@ A:\PART.COM +
 if errorlevel 1 goto QUIT
 SETUP.EXE /IE /NF /IS /IQ
 goto QUIT
-:DOCKUR_RESUME
-if not exist C:\DOCKUR98.TAG goto QUIT
-OEMSETUP.EXE /K "/IE /NF /IS /IQ"
+:DOCKUR_ACTIVE
+if not exist C:\IO.SYS goto DOCKUR_SETUP
+A:\FDISK.EXE /MBR
+if errorlevel 1 goto QUIT
+A:\REBOOT.COM
+goto QUIT
+:DOCKUR_SETUP
+SETUP.EXE /IE /NF /IS /IQ
 goto QUIT
 EOF
     tail -n "+$((line + 1))" "$autoexec"
