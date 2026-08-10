@@ -803,11 +803,9 @@ createWin9xBootImage() {
   printf 'drive w: file="%s" partition=1 fat_bits=16 cylinders=261 heads=255 sectors=63 mformat_only\n' \
     "$tmp" > "$config" || return 1
 
-  # Initialize the partition table separately because mpartition warns while
-  # the freshly initialized table temporarily contains no active partition.
-  if ! MTOOLSRC="$config" mpartition -I w: >/dev/null 2>&1 ||
-    ! MTOOLSRC="$config" mpartition -c -T 0x06 -b "$start" -l "$sectors" w: ||
-    ! MTOOLSRC="$config" mpartition -a w: ||
+  # Create and activate the only partition in one operation so mpartition never
+  # observes the temporary empty/inactive table between separate commands.
+  if ! MTOOLSRC="$config" mpartition -I -c -a -T 0x06 -b "$start" -l "$sectors" w: ||
     ! MTOOLSRC="$config" mformat -m 0xf8 -H "$start" -B "$boot" w:; then
 
     rm -f -- "$tmp"
@@ -815,13 +813,12 @@ createWin9xBootImage() {
     return 1
   fi
 
-  # The MBR only needs to load our known first partition. SeaBIOS provides
-  # INT 13h extensions, so this tiny bootstrap reads its VBR at LBA 63.
+  # The first partition begins at the traditional CHS location 0/1/1. Load its
+  # boot sector through the same legacy INT 13h path expected by DOS-era disks.
   printf '%b' \
-    '\x31\xc0\x8e\xd8\x8e\xc0\xbe\x00\x06\xc6\x04\x10\xc6\x44\x01\x00' \
-    '\xc7\x44\x02\x01\x00\xc7\x44\x04\x00\x7c\xc7\x44\x06\x00\x00\x66' \
-    '\xc7\x44\x08\x3f\x00\x00\x00\x66\xc7\x44\x0c\x00\x00\x00\x00\xb4' \
-    '\x42\xcd\x13\x72\x05\xea\x00\x7c\x00\x00\xcd\x18\xeb\xfe' |
+    '\xfa\x31\xc0\x8e\xd0\xbc\x00\x7c\xfb\x8e\xc0\xbb\x00\x7c' \
+    '\xb8\x01\x02\xb9\x01\x00\xb6\x01\xcd\x13\x72\x05' \
+    '\xea\x00\x7c\x00\x00\xcd\x18\xeb\xfe' |
     dd of="$tmp" bs=1 seek=0 conv=notrunc status=none || return 1
 
   # The template comes from floppy media, but QEMU exposes boot.img as a hard
