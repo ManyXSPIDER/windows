@@ -95,6 +95,14 @@ parseVersion() {
       VERSION="winxpx64" ;;
     "2k" | "2000" | "win2k" | "win2000" | "windows2k" | "windows2000" )
       VERSION="win2kx86" ;;
+    "me" | "winme" | "win9x" | "windowsme" | "windows me" )
+      VERSION="win9x" ;;
+    "98" | "98se" | "win98" | "win98se" | "windows98" | "windows98se" | "windows 98" | "windows 98 se" )
+      VERSION="win98" ;;
+    "95" | "95c" | "win95" | "win95c" | "windows95" | "windows 95" )
+      VERSION="win95" ;;
+    "nt4" | "nt40" | "winnt4" | "windowsnt4" | "windows nt4" | "windows nt 4" )
+      VERSION="winnt4" ;;
     "25" | "2025" | "win25" | "win2025" | "windows2025" | "windows 2025" )
       VERSION="win2025-eval" ;;
     "22" | "2022" | "win22" | "win2022" | "windows2022" | "windows 2022" )
@@ -510,6 +518,14 @@ printEdition() {
       ;;
     "winxp"* )
       edition="Professional" ;;
+    "win95"* )
+      edition="OSR 2.5" ;;
+    "win98"* )
+      edition="Second Edition" ;;
+    "win9x"* )
+      edition="" ;;
+    "winnt4"* )
+      edition="Workstation" ;;
     "win2019-hv"* )
       edition="2019" ;;
     "win20"* )
@@ -570,6 +586,14 @@ fromFile() {
       id="win11${arch}" ;;
     *"winxp"* | *"win_xp"* | *"windowsxp"* | *"windows_xp"* )
       id="winxpx86" ;;
+    *"winme"* | *"win_me"* | *"win9x"* | *"windowsme"* | *"windows_me"* )
+      id="win9x" ;;
+    *"win98"* | *"win_98"* | *"windows98"* | *"windows_98"* )
+      id="win98" ;;
+    *"win95"* | *"win_95"* | *"windows95"* | *"windows_95"* )
+      id="win95" ;;
+    *"winnt4"* | *"win_nt4"* | *"windowsnt4"* | *"windows_nt4"* | *"windows_nt_4"* )
+      id="winnt4" ;;
     *"winvista"* | *"win_vista"* | *"windowsvista"* | *"windows_vista"* )
       id="winvista${arch}" ;;
     "tiny11core"* | "tiny11_core"* | "tiny_11_core"* )
@@ -1617,6 +1641,26 @@ getLink4() {
       size=386859008
       sum="e3816f6e80b66ff686ead03eeafffe9daf020a5e4717b8bd4736b7c51733ba22"
       url="MicrosoftWindows2000BuildCollection/5.00.2195.6717_x86fre_client-professional_retail_en-us-ZRMPFPP_EN.iso"
+      ;;
+    "win9x" )
+      size=523665408
+      sum="bff3e9e69e625d2fdffd01b326988c45be8b9285465a4dabbae96ac550de611e"
+      url="windows-me_202209/Windows%20ME.ISO"
+      ;;
+    "win98" )
+      size=652738560
+      sum="5e3e7b7c6a3cf466da60361ba8d5e1640e50822c0fc7c5b8dab94c86cd6feac7"
+      url="windows-98-se-rtm/Win98%20SE.iso"
+      ;;
+    "win95" )
+      size=618229760
+      sum="493212b2a3cd391269e55a8fde5ee0a35e29ddece4b5910ec49df69ab62f5e26"
+      url="win-95-osr-25_202103/Win95_OSR25.iso"
+      ;;
+    "winnt4" )
+      size=605820928
+      sum="4b397a3d60cab870d0b27c4fe2fe1f2942343cda5494733dfd268ae0d3695f42"
+      url="winnt40wks_sp1_en/winnt40wks_sp1_en.iso"
       ;;
     "core11" )
       size=3304132608
