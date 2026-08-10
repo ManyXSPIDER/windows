@@ -929,22 +929,41 @@ A:\PART.COM
 if errorlevel 3 goto QUIT
 if errorlevel 1 goto DOCKUR_PARTITIONED
 A:\NEXTBOOT.COM
-if errorlevel 1 goto QUIT
+if errorlevel 1 goto DOCKUR_NEXTBOOT_ERROR
 A:\FDISK.EXE 1 /PRI:65535
+A:\PART.COM
+if errorlevel 3 goto DOCKUR_PART_ERROR
+if errorlevel 1 goto DOCKUR_REBOOT
+ echo Failed to create the Windows 98 partition.
+goto QUIT
+:DOCKUR_REBOOT
+A:\REBOOT.COM
 goto QUIT
 :DOCKUR_PARTITIONED
 if exist C:\DOCKUR98.TAG goto DOCKUR_ACTIVE
 FORMAT.COM C: /AUTOTEST /U
-if errorlevel 1 goto QUIT
+if errorlevel 1 goto DOCKUR_FORMAT_ERROR
 echo.>C:\DOCKUR98.TAG
 :DOCKUR_ACTIVE
 if not exist C:\IO.SYS goto DOCKUR_SETUP
 A:\FDISK.EXE /MBR
-if errorlevel 1 goto QUIT
+if errorlevel 1 goto DOCKUR_MBR_ERROR
 A:\REBOOT.COM
 goto QUIT
 :DOCKUR_SETUP
 SETUP.EXE /IE /NF /IS /IQ
+goto QUIT
+:DOCKUR_NEXTBOOT_ERROR
+echo Failed to prepare the temporary Windows 98 boot record.
+goto QUIT
+:DOCKUR_PART_ERROR
+echo Failed to read the Windows 98 partition table.
+goto QUIT
+:DOCKUR_FORMAT_ERROR
+echo Failed to format the Windows 98 partition.
+goto QUIT
+:DOCKUR_MBR_ERROR
+echo Failed to restore the Windows 98 master boot record.
 goto QUIT
 EOF
     tail -n "+$((line + 1))" "$autoexec"
