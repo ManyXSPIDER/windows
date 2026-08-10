@@ -835,6 +835,31 @@ prepareWin9xInstall() {
   rm -rf "$temp" || return 1
   mkdir -p "$temp" || return 1
 
+  local partition="$temp/PART.COM"
+  local reboot="$temp/REBOOT.COM"
+
+  # PART.COM is a tiny real-mode helper used only during Windows 98 Setup.
+  # With no argument it reports the first MBR partition state via ERRORLEVEL:
+  # 0 = missing, 1 = inactive, 2 = active, 3 = disk I/O error. Passing + or -
+  # sets or clears its active flag. This keeps the intermediate FDISK reboot
+  # booting from CD without changing QEMU's persistent boot order.
+  printf '%b' \
+    '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
+    '\x72\x5e\xbe\x81\x00\x80\x3c\x20\x75\x03\x46\xeb\xf8\x8a\x04\x3c' \
+    '\x2b\x74\x17\x3c\x2d\x74\x21\x80\x3e\xc2\x03\x00\x74\x38\x80\x3e' \
+    '\xbe\x03\x80\x74\x36\xb8\x01\x4c\xcd\x21\x80\x3e\xc2\x03\x00\x74' \
+    '\x2f\xc6\x06\xbe\x03\x80\xeb\x0c\x80\x3e\xc2\x03\x00\x74\x21\xc6' \
+    '\x06\xbe\x03\x00\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8' \
+    '\x01\x03\xcd\x13\x72\x0a\xb8\x00\x4c\xcd\x21\xb8\x02\x4c\xcd\x21' \
+    '\xb8\x03\x4c\xcd\x21' > "$partition" || return 1
+
+  # A far jump to the BIOS reset vector, used after the partition has been
+  # created and deliberately marked inactive.
+  printf '%b' '\xea\x00\x00\xff\xff' > "$reboot" || return 1
+
+  mcopy -o -i "$boot" "$partition" ::PART.COM >/dev/null 2>&1 || return 1
+  mcopy -o -i "$boot" "$reboot" ::REBOOT.COM >/dev/null 2>&1 || return 1
+
   if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
     error "Failed to locate FDISK.EXE in $desc boot image!"
     return 1
@@ -887,13 +912,27 @@ prepareWin9xInstall() {
   {
     head -n "$((line - 1))" "$autoexec"
     cat <<'EOF'
-if exist C:\DOCKUR98.TAG goto DOCKUR_RESUME
-A:\FDISK.EXE 1 /PRI:65535
+A:\PART.COM
+if errorlevel 3 goto QUIT
+if errorlevel 2 goto DOCKUR_RESUME
+if errorlevel 1 goto DOCKUR_FORMAT
+A:\FDISK.EXE 1 /PRI:65535 /Q
+A:\PART.COM -
+if errorlevel 1 goto QUIT
+A:\REBOOT.COM
+goto QUIT
+:DOCKUR_FORMAT
+if exist C:\DOCKUR98.TAG goto DOCKUR_ACTIVATE
 FORMAT.COM C: /AUTOTEST /U
+if errorlevel 1 goto QUIT
 echo.>C:\DOCKUR98.TAG
+:DOCKUR_ACTIVATE
+A:\PART.COM +
+if errorlevel 1 goto QUIT
 SETUP.EXE /IE /NF /IS /IQ
 goto QUIT
 :DOCKUR_RESUME
+if not exist C:\DOCKUR98.TAG goto QUIT
 OEMSETUP.EXE /K "/IE /NF /IS /IQ"
 goto QUIT
 EOF
