@@ -1046,6 +1046,18 @@ isLegacy() {
   return 1
 }
 
+supportsPreparation() {
+
+  local id="$1"
+
+  case "${id,,}" in
+    "win98"* )
+      return 0 ;;
+  esac
+
+  supportsUnattended "$id"
+}
+
 supportsUnattended() {
 
   local id="$1"
