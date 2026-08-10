@@ -781,6 +781,32 @@ prepareWin9xInstall() {
   # path available for other releases without changing their existing behavior.
   [[ "${id,,}" == "win98"* ]] || return 0
 
+  local target
+  target=$(find "$dir" -maxdepth 1 -type d -iname 'WIN98' -print -quit) || return 1
+
+  if [ -z "$target" ]; then
+    error "Failed to locate the Windows 98 Setup folder in $desc ISO image!"
+    return 1
+  fi
+
+  {
+    printf '%s\n' \
+      '[BatchSetup]' \
+      'Version=3.0 (32-bit)' \
+      '' \
+      '[Version]' \
+      'Signature="$CHICAGO$"' \
+      'AdvancedINF=2.5' \
+      'LayoutFile=layout.inf' \
+      '' \
+      '[Setup]' \
+      'Express=1' \
+      'EBD=0' \
+      'ShowEula=0' \
+      'NoPrompt2Boot=1' \
+      ''
+  } | unix2dos > "$target/MSBATCH.INF" || return 1
+
   local boot
   boot=$(find "$dir" -maxdepth 2 -type f -iname 'Boot-1.44M.img' -print -quit) || return 1
 
