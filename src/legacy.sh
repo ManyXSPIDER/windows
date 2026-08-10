@@ -1156,6 +1156,29 @@ prepareWin9xInstall() {
     return 1
   fi
 
+  # Express setup still needs concrete identity values. If NameAndOrg is absent,
+  # Windows 98 stops during GUI setup for the user's name/company; if Network is
+  # missing the identity fields, it later stops for the computer name/workgroup.
+  # Win9x has no useful "*" computer-name generator, so provide a valid default
+  # when HOST was not configured.
+  local host="${HOST:-Docker}"
+  local username="${USERNAME:-Docker}"
+  local workgroup="${WORKGROUP:-WORKGROUP}"
+
+  validateComputerName "$host" || return 1
+
+  # MSBATCH.INF and WINNT.SIF both use quoted INF-style values. Reuse the SIF
+  # escaping helper so quotes and percent signs cannot alter the answer file.
+  local batchHost batchUsername batchOrganization batchWorkgroup batchKey=""
+  batchHost=$(escapeSIFValue "$host") || return 1
+  batchUsername=$(escapeSIFValue "$username") || return 1
+  batchOrganization=$(escapeSIFValue "$APP for $ENGINE") || return 1
+  batchWorkgroup=$(escapeSIFValue "$workgroup") || return 1
+
+  if [ -n "$KEY" ]; then
+    batchKey=$(escapeSIFValue "$KEY") || return 1
+  fi
+
   {
     printf '%s\n' \
       '[BatchSetup]' \
@@ -1168,9 +1191,31 @@ prepareWin9xInstall() {
       '' \
       '[Setup]' \
       'Express=1' \
+      'InstallDir="C:\WINDOWS"' \
+      'InstallType=3'
+
+    # When KEY is supplied, pass it through so retail media does not stop later
+    # for the product-key dialog. Leave it absent otherwise because some OEM
+    # media handles its product identification differently.
+    if [ -n "$batchKey" ]; then
+      printf 'ProductKey="%s"\n' "$batchKey"
+    fi
+
+    printf '%s\n' \
       'EBD=0' \
       'ShowEula=0' \
+      'Network=1' \
       'NoPrompt2Boot=1' \
+      '' \
+      '[NameAndOrg]' \
+      "Name=\"$batchUsername\"" \
+      "Org=\"$batchOrganization\"" \
+      'Display=0' \
+      '' \
+      '[Network]' \
+      "ComputerName=\"$batchHost\"" \
+      "Workgroup=\"$batchWorkgroup\"" \
+      'Display=0' \
       ''
   } | unix2dos > "$target/MSBATCH.INF" || return 1
 
