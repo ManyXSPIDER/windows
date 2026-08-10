@@ -969,12 +969,6 @@ prepareWin9xInstall() {
     return 1
   fi
 
-  if ! mdir -i "$boot" ::IO.SYS >/dev/null 2>&1 ||
-    ! mdir -i "$boot" ::COMMAND.COM >/dev/null 2>&1; then
-    error "Failed to locate the Windows 98 DOS system files in $desc boot image!"
-    return 1
-  fi
-
   createWin9xBootImage "$dir" "$boot" "$STORAGE/boot.img" "$desc"
 
   return $?
