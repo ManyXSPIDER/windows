@@ -59,6 +59,10 @@ setMachine() {
 
   esac
 
+  if [[ "${id,,}" == "win98"* ]]; then
+    writeState "args" "-global usb-storage.bootindex=2" || return 1
+  fi
+
   if [[ "${id,,}" == "reactos" ]] && [ -z "$CUSTOM" ]; then
     # The ISO is a Live-CD so we need to disable the data disk
     # as it will be always wiped during the next runs currently.
@@ -771,6 +775,107 @@ prepareLegacyInstall() {
   return 0
 }
 
+createWin9xSystemImage() {
+
+  local dir="$1"
+  local image="$2"
+  local desc="$3"
+
+  local tmp="${image}.tmp"
+  local marker="$STORAGE/win98.system"
+  local config="$TMP/win9x-mtools.conf"
+  local size sectors entry find_pid
+  local minimum=$((2 * 1024 * 1024 * 1024))
+  local entries=()
+
+  if ! size=$(getImageSize "$dir"); then
+    return 1
+  fi
+
+  (( size < minimum )) && size="$minimum"
+  sectors=$((size / 512 - 2048))
+
+  local msg="Writing $desc system image..."
+  info "$msg" && html "$msg"
+
+  rm -f -- "$tmp" "$marker" || return 1
+
+  checkFreeSpace "$(dirname "$image")" "$size" || return 1
+  truncate -s "$size" "$tmp" || return 1
+
+  printf 'drive w: file="%s" partition=1\n' "$tmp" > "$config" || {
+    rm -f -- "$tmp"
+    return 1
+  }
+
+  if ! MTOOLSRC="$config" mpartition -I w: ||
+    ! MTOOLSRC="$config" mpartition -c -T 0x0c -b 2048 -l "$sectors" w: ||
+    ! MTOOLSRC="$config" mpartition -a w: ||
+    ! MTOOLSRC="$config" mformat -F -v "WINDOWS98" w:; then
+
+    rm -f -- "$tmp"
+    error "Failed to create the Windows 98 FAT32 system image!"
+    return 1
+  fi
+
+  # Keep the partition table valid, but make the disk return to SeaBIOS on its
+  # first boot so the Windows 98 CD can start DOS. AUTOEXEC.BAT replaces this
+  # temporary MBR with the normal Windows MBR immediately before Setup starts.
+  printf '%b' '\xcd\x18\xeb\xfe' |
+    dd of="$tmp" bs=1 seek=0 conv=notrunc status=none || return 1
+
+  printf '%b' '\x55\xaa' |
+    dd of="$tmp" bs=1 seek=510 conv=notrunc status=none || return 1
+
+  mapfile -d '' entries < <(
+    find "$dir" -mindepth 1 -maxdepth 1 -print0
+  )
+
+  find_pid=$!
+
+  if ! wait "$find_pid"; then
+    rm -f -- "$tmp"
+    error "Failed to enumerate Windows 98 files!"
+    return 1
+  fi
+
+  for entry in "${entries[@]}"; do
+
+    if ! MTOOLSRC="$config" mcopy -Q -s "$entry" w:/; then
+      rm -f -- "$tmp"
+      error "Failed to copy Windows 98 file: $entry"
+      return 1
+    fi
+
+  done
+
+  if ! MTOOLSRC="$config" mdir w:/WIN98/SETUP.EXE >/dev/null; then
+    rm -f -- "$tmp"
+    error "Failed to verify the Windows 98 system image!"
+    return 1
+  fi
+
+  if ! mv -f -- "$tmp" "$image"; then
+    rm -f -- "$tmp"
+    error "Failed to save Windows 98 system image: $image"
+    return 1
+  fi
+
+  touch "$marker" || return 1
+
+  if ! setOwner "$image"; then
+    warn "Failed to set the owner for \"$image\" !"
+  fi
+
+  if ! setOwner "$marker"; then
+    warn "Failed to set the owner for \"$marker\" !"
+  fi
+
+  rm -f -- "$config" || :
+
+  return 0
+}
+
 prepareWin9xInstall() {
 
   local id="$1"
@@ -817,12 +922,15 @@ prepareWin9xInstall() {
 
   ETFS="${boot#"$dir/"}"
 
+  if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
+    error "Failed to locate FDISK.EXE in $desc boot image!"
+    return 1
+  fi
+
   local msg="Preparing $desc boot image..."
   info "$msg" && html "$msg"
 
   # JO.SYS displays the initial hard-disk/CD-ROM boot menu before CONFIG.SYS.
-  # Removing it makes the floppy-emulation image continue directly into its
-  # normal Windows 98 startup menu.
   if mdir -i "$boot" ::JO.SYS >/dev/null 2>&1; then
     mattrib -i "$boot" -h -s -r ::JO.SYS >/dev/null 2>&1 || return 1
     mdel -i "$boot" ::JO.SYS >/dev/null 2>&1 || return 1
@@ -831,60 +939,10 @@ prepareWin9xInstall() {
   local temp="$TMP/win9x"
   local config="$temp/CONFIG.SYS"
   local autoexec="$temp/AUTOEXEC.BAT"
+  local patched="$temp/AUTOEXEC.NEW"
 
   rm -rf "$temp" || return 1
   mkdir -p "$temp" || return 1
-
-  local partition="$temp/PART.COM"
-  local nextboot="$temp/NEXTBOOT.COM"
-  local reboot="$temp/REBOOT.COM"
-
-  # PART.COM is a tiny real-mode helper used only during Windows 98 Setup.
-  # With no argument it reports the first MBR partition state via ERRORLEVEL:
-  # 0 = missing, 1 = inactive, 2 = active, 3 = disk I/O error. Passing + or -
-  # sets or clears its active flag so AUTOEXEC.BAT can track the preparation
-  # stage without storing state outside the guest disk.
-  printf '%b' \
-    '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
-    '\x72\x5e\xbe\x81\x00\x80\x3c\x20\x75\x03\x46\xeb\xf8\x8a\x04\x3c' \
-    '\x2b\x74\x17\x3c\x2d\x74\x21\x80\x3e\xc2\x03\x00\x74\x38\x80\x3e' \
-    '\xbe\x03\x80\x74\x36\xb8\x01\x4c\xcd\x21\x80\x3e\xc2\x03\x00\x74' \
-    '\x2f\xc6\x06\xbe\x03\x80\xeb\x0c\x80\x3e\xc2\x03\x00\x74\x21\xc6' \
-    '\x06\xbe\x03\x00\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8' \
-    '\x01\x03\xcd\x13\x72\x0a\xb8\x00\x4c\xcd\x21\xb8\x02\x4c\xcd\x21' \
-    '\xb8\x03\x4c\xcd\x21' > "$partition" || return 1
-
-  # NEXTBOOT.COM installs a valid temporary MBR before FDISK creates the
-  # partition. Its boot code invokes INT 18h so SeaBIOS continues with the next
-  # boot device after FDISK's forced reboot. The 55 AA signature makes FDISK
-  # preserve this MBR program while updating only the partition table.
-  printf '%b' \
-    '\x0e\x07\xbb\x00\x02\xb9\x01\x00\xba\x80\x00\xb8\x01\x02\xcd\x13' \
-    '\x72\x2b\xc6\x06\x00\x02\xcd\xc6\x06\x01\x02\x18\xc7\x06\x02\x02' \
-    '\xeb\xfe\xc7\x06\xfe\x03\x55\xaa\xbb\x00\x02\xb9\x01\x00\xba\x80' \
-    '\x00\xb8\x01\x03\xcd\x13\x72\x05\xb8\x00\x4c\xcd\x21\xb8\x01\x4c' \
-    '\xcd\x21' > "$nextboot" || return 1
-
-  # INT 19h restarts only the SeaBIOS boot phase, avoiding a full POST while
-  # still letting DOS reload after partition changes or continue from the HDD.
-  printf '%b' '\xcd\x19\xcd\x20' > "$reboot" || return 1
-
-  mcopy -o -i "$boot" "$partition" ::PART.COM >/dev/null 2>&1 || return 1
-  mcopy -o -i "$boot" "$nextboot" ::NEXTBOOT.COM >/dev/null 2>&1 || return 1
-  mcopy -o -i "$boot" "$reboot" ::REBOOT.COM >/dev/null 2>&1 || return 1
-
-  if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
-    error "Failed to locate FDISK.EXE in $desc boot image!"
-    return 1
-  fi
-
-  local format
-  format=$(find "$target" -maxdepth 1 -type f -iname 'FORMAT.COM' -print -quit) || return 1
-
-  if [ -z "$format" ]; then
-    error "Failed to locate FORMAT.COM in $desc Setup folder!"
-    return 1
-  fi
 
   if ! mcopy -i "$boot" ::CONFIG.SYS "$config" >/dev/null 2>&1; then
     error "Failed to extract CONFIG.SYS from $desc boot image!"
@@ -893,13 +951,18 @@ prepareWin9xInstall() {
 
   dos2unix "$config" >/dev/null 2>&1 || return 1
 
-  if ! grep -Eqi '^[[:space:]]*menudefault[[:space:]]*=[[:space:]]*SETUP_CD[[:space:]]*,[[:space:]]*[0-9]+[[:space:]]*$' "$config"; then
-    error "Failed to locate the Windows 98 Setup menu in $desc boot image!"
+  if ! grep -Eqi '^[[:space:]]*menuitem[[:space:]]*=[[:space:]]*NOCD[[:space:]]*,' "$config"; then
+    error "Failed to locate the Windows 98 no-CD startup option in $desc boot image!"
+    return 1
+  fi
+
+  if ! grep -Eqi '^[[:space:]]*menudefault[[:space:]]*=' "$config"; then
+    error "Failed to locate the Windows 98 startup menu in $desc boot image!"
     return 1
   fi
 
   sed -i -E \
-    's|^[[:space:]]*menudefault[[:space:]]*=[[:space:]]*SETUP_CD[[:space:]]*,[[:space:]]*[0-9]+[[:space:]]*$|menudefault=SETUP_CD,0|I' \
+    's|^[[:space:]]*menudefault[[:space:]]*=.*$|menudefault=NOCD,0|I' \
     "$config" || return 1
 
   unix2dos "$config" >/dev/null 2>&1 || return 1
@@ -912,71 +975,43 @@ prepareWin9xInstall() {
 
   dos2unix "$autoexec" >/dev/null 2>&1 || return 1
 
-  local line
-  line=$(grep -Ein -m 1 '^[[:space:]]*OEMSETUP\.EXE[[:space:]]+/K[[:space:]]+"/IE[[:space:]]+/NF"[[:space:]]*$' "$autoexec" | cut -d: -f1) || line=""
+  local noCd quit
+  noCd=$(grep -Ein -m 1 '^[[:space:]]*IF[[:space:]]+"%config%"=="NOCD"[[:space:]]+GOTO[[:space:]]+QUIT[[:space:]]*$' "$autoexec" | cut -d: -f1) || noCd=""
+  quit=$(grep -Ein -m 1 '^[[:space:]]*:QUIT[[:space:]]*$' "$autoexec" | cut -d: -f1) || quit=""
 
-  if [ -z "$line" ]; then
-    error "Failed to locate the Windows 98 Setup command in $desc boot image!"
+  if [ -z "$noCd" ] || [ -z "$quit" ]; then
+    error "Failed to locate the Windows 98 startup commands in $desc boot image!"
     return 1
   fi
 
-  local patched="$temp/AUTOEXEC.NEW"
+  sed -i "${noCd}s/GOTO[[:space:]]\\+QUIT/GOTO DOCKUR_SETUP/I" "$autoexec" || return 1
 
   {
-    head -n "$((line - 1))" "$autoexec"
+    head -n "$((quit - 1))" "$autoexec"
     cat <<'EOF'
+:DOCKUR_SETUP
 echo.
-echo Continuing Windows 98 installation, please wait...
+echo Starting Windows 98 Setup, please wait...
 echo.
-A:\PART.COM
-if errorlevel 3 goto DOCKUR_PART_ERROR
-if errorlevel 2 goto DOCKUR_ACTIVE
-if errorlevel 1 goto DOCKUR_FORMAT
-A:\NEXTBOOT.COM
-if errorlevel 1 goto DOCKUR_NEXTBOOT_ERROR
-echo Preparing Windows 98 disk, please wait...
-A:\FDISK.EXE 1 /PRI:1024 /ACTOK
-A:\PART.COM -
-if errorlevel 1 goto DOCKUR_PART_ERROR
-A:\REBOOT.COM
-goto QUIT
-:DOCKUR_FORMAT
-FORMAT.COM C: /AUTOTEST /U
-if errorlevel 1 goto DOCKUR_FORMAT_ERROR
-echo.>C:\DOCKUR98.TAG
-A:\PART.COM +
-if errorlevel 1 goto DOCKUR_PART_ERROR
-goto DOCKUR_SETUP
-:DOCKUR_ACTIVE
-if not exist C:\DOCKUR98.TAG goto DOCKUR_SETUP
-if not exist C:\IO.SYS goto DOCKUR_SETUP
 A:\FDISK.EXE /MBR
 if errorlevel 1 goto DOCKUR_MBR_ERROR
-A:\REBOOT.COM
-goto QUIT
-:DOCKUR_SETUP
-SETUP.EXE /IE /NF /IS /IQ
-goto QUIT
-:DOCKUR_NEXTBOOT_ERROR
-echo Failed to prepare the temporary Windows 98 boot record.
-goto QUIT
-:DOCKUR_PART_ERROR
-echo Failed to read the Windows 98 partition table.
-goto QUIT
-:DOCKUR_FORMAT_ERROR
-echo Failed to format the Windows 98 partition.
+C:\WIN98\SETUP.EXE /IE /NF /IS /IQ
 goto QUIT
 :DOCKUR_MBR_ERROR
-echo Failed to restore the Windows 98 master boot record.
+echo Failed to prepare the Windows 98 master boot record.
 goto QUIT
 EOF
-    tail -n "+$((line + 1))" "$autoexec"
+    tail -n "+$quit" "$autoexec"
   } > "$patched" || return 1
 
   mv -f "$patched" "$autoexec" || return 1
 
   unix2dos "$autoexec" >/dev/null 2>&1 || return 1
   mcopy -o -i "$boot" "$autoexec" ::AUTOEXEC.BAT >/dev/null 2>&1 || return 1
+
+  if ! createWin9xSystemImage "$dir" "$STORAGE/setup.img" "$desc"; then
+    return 1
+  fi
 
   if ! rm -rf "$temp"; then
     warn "failed to clean temporary Windows 98 boot files!"
