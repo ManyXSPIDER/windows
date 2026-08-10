@@ -911,12 +911,25 @@ createWin9xBootImage() {
     return 1
   fi
 
-  # The first partition begins at the traditional CHS location 0/1/1. Load its
-  # boot sector through the same legacy INT 13h path expected by DOS-era disks.
+  # BIOS loads the MBR at physical address 0000:7c00, which is also the address
+  # where a partition boot sector (VBR) expects to run. We therefore cannot read
+  # the VBR directly on top of the MBR and then continue executing the MBR:
+  # INT 13h completes the disk transfer before returning, so the instructions
+  # following that interrupt would already have been replaced by VBR bytes.
+  #
+  # Relocate the complete 512-byte MBR from 0000:7c00 to 0000:0600 first. The
+  # far jump below continues at offset 0x1e in that relocated copy (0000:061e).
+  # Only then do we read CHS 0/1/1 -- LBA 63 with this 63-sector geometry -- back
+  # into 0000:7c00 and transfer control to the Microsoft FAT32 boot sector.
+  #
+  # DL is deliberately left untouched: BIOS supplies the boot drive number in
+  # DL, and the INT 13h read must use that same hard disk.
   printf '%b' \
-    '\xfa\x31\xc0\x8e\xd0\xbc\x00\x7c\xfb\x8e\xc0\xbb\x00\x7c' \
-    '\xb8\x01\x02\xb9\x01\x00\xb6\x01\xcd\x13\x72\x05' \
-    '\xea\x00\x7c\x00\x00\xcd\x18\xeb\xfe' |
+    '\xfa\x31\xc0\x8e\xd0\xbc\x00\x7c\x8e\xd8\x8e\xc0\xfb\xfc' \
+    '\xbe\x00\x7c\xbf\x00\x06\xb9\x00\x01\xf3\xa5' \
+    '\xea\x1e\x06\x00\x00' \
+    '\x31\xc0\x8e\xc0\xbb\x00\x7c\xb8\x01\x02\xb9\x01\x00\xb6\x01' \
+    '\xcd\x13\x72\x05\xea\x00\x7c\x00\x00\xcd\x18\xeb\xfe' |
     dd of="$tmp" bs=1 seek=0 conv=notrunc status=none || return 1
 
   # FAT32 stores the location of its backup boot sector in BPB_BkBootSec at
