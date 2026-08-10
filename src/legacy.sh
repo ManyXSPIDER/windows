@@ -59,10 +59,6 @@ setMachine() {
 
   esac
 
-  if [[ "${id,,}" == "win98"* ]]; then
-    writeState "args" "-global usb-storage.bootindex=2" || return 1
-  fi
-
   if [[ "${id,,}" == "reactos" ]] && [ -z "$CUSTOM" ]; then
     # The ISO is a Live-CD so we need to disable the data disk
     # as it will be always wiped during the next runs currently.
@@ -775,57 +771,92 @@ prepareLegacyInstall() {
   return 0
 }
 
-createWin9xSystemImage() {
+createWin9xBootImage() {
 
   local dir="$1"
-  local image="$2"
-  local desc="$3"
+  local boot="$2"
+  local image="$3"
+  local desc="$4"
 
+  local temp="$TMP/win9x-image"
+  local config="$temp/mtools.conf"
+  local autoexec="$temp/AUTOEXEC.BAT"
+  local msdos="$temp/MSDOS.SYS"
   local tmp="${image}.tmp"
-  local marker="$STORAGE/win98.system"
-  local config="$TMP/win9x-mtools.conf"
-  local size sectors entry find_pid
-  local minimum=$((2 * 1024 * 1024 * 1024))
+  local size=$((261 * 255 * 63 * 512))
+  local start=63
+  local sectors=$((size / 512 - start))
+  local offset=$((start * 512))
+  local entry base find_pid
   local entries=()
 
-  if ! size=$(getImageSize "$dir"); then
-    return 1
-  fi
-
-  (( size < minimum )) && size="$minimum"
-  sectors=$((size / 512 - 2048))
-
-  local msg="Writing $desc system image..."
+  local msg="Writing $desc boot image..."
   info "$msg" && html "$msg"
 
-  rm -f -- "$tmp" "$marker" || return 1
+  rm -rf -- "$temp" || return 1
+  mkdir -p "$temp" || return 1
+  rm -f -- "$tmp" || return 1
 
   checkFreeSpace "$(dirname "$image")" "$size" || return 1
   truncate -s "$size" "$tmp" || return 1
 
-  printf 'drive w: file="%s" partition=1\n' "$tmp" > "$config" || {
-    rm -f -- "$tmp"
-    return 1
-  }
+  printf 'drive w: file="%s" partition=1 fat_bits=16 cylinders=261 heads=255 sectors=63 mformat_only\n' \
+    "$tmp" > "$config" || return 1
 
   if ! MTOOLSRC="$config" mpartition -I w: ||
-    ! MTOOLSRC="$config" mpartition -c -T 0x0c -b 2048 -l "$sectors" w: ||
+    ! MTOOLSRC="$config" mpartition -c -T 0x06 -b "$start" -l "$sectors" w: ||
     ! MTOOLSRC="$config" mpartition -a w: ||
-    ! MTOOLSRC="$config" mformat -F -v "WINDOWS98" w:; then
+    ! MTOOLSRC="$config" mformat -m 0xf8 -H "$start" w:; then
 
     rm -f -- "$tmp"
-    error "Failed to create the Windows 98 FAT32 system image!"
+    error "Failed to create the Windows 98 FAT16 boot image!"
     return 1
   fi
 
-  # Keep the partition table valid, but make the disk return to SeaBIOS on its
-  # first boot so the Windows 98 CD can start DOS. AUTOEXEC.BAT replaces this
-  # temporary MBR with the normal Windows MBR immediately before Setup starts.
-  printf '%b' '\xcd\x18\xeb\xfe' |
+  # The MBR only needs to load our known first partition. SeaBIOS provides
+  # INT 13h extensions, so this tiny bootstrap reads its VBR at LBA 63.
+  printf '%b' \
+    '\x31\xc0\x8e\xd8\x8e\xc0\xbe\x00\x06\xc6\x04\x10\xc6\x44\x01\x00' \
+    '\xc7\x44\x02\x01\x00\xc7\x44\x04\x00\x7c\xc7\x44\x06\x00\x00\x66' \
+    '\xc7\x44\x08\x3f\x00\x00\x00\x66\xc7\x44\x0c\x00\x00\x00\x00\xb4' \
+    '\x42\xcd\x13\x72\x05\xea\x00\x7c\x00\x00\xcd\x18\xeb\xfe' |
     dd of="$tmp" bs=1 seek=0 conv=notrunc status=none || return 1
 
-  printf '%b' '\x55\xaa' |
-    dd of="$tmp" bs=1 seek=510 conv=notrunc status=none || return 1
+  # Keep the BPB generated for the large FAT16 partition, but replace mtools'
+  # non-booting bootstrap with the Windows 98 DOS loader from the CD boot image.
+  dd if="$boot" of="$tmp" bs=1 count=3 seek="$offset" conv=notrunc status=none || return 1
+  dd if="$boot" of="$tmp" bs=1 skip=62 seek="$((offset + 62))" count=448 conv=notrunc status=none || return 1
+
+  # The source boot sector belongs to a floppy. This image is exposed by QEMU
+  # as a hard disk, so make the BIOS drive number explicit.
+  printf '%b' '\x80' |
+    dd of="$tmp" bs=1 seek="$((offset + 36))" conv=notrunc status=none || return 1
+
+  local system
+  for system in IO.SYS COMMAND.COM; do
+    if ! mcopy -i "$boot" "::$system" "$temp/$system" >/dev/null 2>&1; then
+      rm -f -- "$tmp"
+      error "Failed to extract $system from the Windows 98 boot image!"
+      return 1
+    fi
+  done
+
+  {
+    printf '%s\n' \
+      '[Options]' \
+      'BootGUI=0' \
+      'BootDelay=0' \
+      'Logo=0' \
+      ''
+  } | unix2dos > "$msdos" || return 1
+
+  # Copy the DOS system files before anything else. Older DOS boot sectors
+  # expect IO.SYS and MSDOS.SYS at the start of a freshly formatted volume.
+  MTOOLSRC="$config" mcopy "$temp/IO.SYS" w:/IO.SYS || return 1
+  MTOOLSRC="$config" mcopy "$msdos" w:/MSDOS.SYS || return 1
+  MTOOLSRC="$config" mcopy "$temp/COMMAND.COM" w:/COMMAND.COM || return 1
+
+  MTOOLSRC="$config" mattrib +h +s +r w:/IO.SYS w:/MSDOS.SYS || return 1
 
   mapfile -d '' entries < <(
     find "$dir" -mindepth 1 -maxdepth 1 -print0
@@ -841,6 +872,13 @@ createWin9xSystemImage() {
 
   for entry in "${entries[@]}"; do
 
+    base=$(basename "$entry")
+
+    case "${base,,}" in
+      "io.sys" | "msdos.sys" | "command.com" | "autoexec.bat" | "config.sys" )
+        continue ;;
+    esac
+
     if ! MTOOLSRC="$config" mcopy -Q -s "$entry" w:/; then
       rm -f -- "$tmp"
       error "Failed to copy Windows 98 file: $entry"
@@ -849,29 +887,40 @@ createWin9xSystemImage() {
 
   done
 
+  {
+    printf '%s\n' \
+      '@ECHO OFF' \
+      'IF EXIST C:\WINDOWS\WIN.COM GOTO WINDOWS' \
+      'ECHO.' \
+      'ECHO Starting Windows 98 Setup, please wait...' \
+      'ECHO.' \
+      'C:\WIN98\SETUP.EXE /IE /NF /IS /IQ' \
+      'GOTO END' \
+      ':WINDOWS' \
+      'C:\WINDOWS\WIN.COM' \
+      ':END' \
+      ''
+  } | unix2dos > "$autoexec" || return 1
+
+  MTOOLSRC="$config" mcopy -o "$autoexec" w:/AUTOEXEC.BAT || return 1
+
   if ! MTOOLSRC="$config" mdir w:/WIN98/SETUP.EXE >/dev/null; then
     rm -f -- "$tmp"
-    error "Failed to verify the Windows 98 system image!"
+    error "Failed to verify the Windows 98 boot image!"
     return 1
   fi
 
   if ! mv -f -- "$tmp" "$image"; then
     rm -f -- "$tmp"
-    error "Failed to save Windows 98 system image: $image"
+    error "Failed to save Windows 98 boot image: $image"
     return 1
   fi
-
-  touch "$marker" || return 1
 
   if ! setOwner "$image"; then
     warn "Failed to set the owner for \"$image\" !"
   fi
 
-  if ! setOwner "$marker"; then
-    warn "Failed to set the owner for \"$marker\" !"
-  fi
-
-  rm -f -- "$config" || :
+  rm -rf -- "$temp" || :
 
   return 0
 }
@@ -920,104 +969,15 @@ prepareWin9xInstall() {
     return 1
   fi
 
-  ETFS="${boot#"$dir/"}"
-
-  if ! mdir -i "$boot" ::FDISK.EXE >/dev/null 2>&1; then
-    error "Failed to locate FDISK.EXE in $desc boot image!"
+  if ! mdir -i "$boot" ::IO.SYS >/dev/null 2>&1 ||
+    ! mdir -i "$boot" ::COMMAND.COM >/dev/null 2>&1; then
+    error "Failed to locate the Windows 98 DOS system files in $desc boot image!"
     return 1
   fi
 
-  local msg="Preparing $desc boot image..."
-  info "$msg" && html "$msg"
+  createWin9xBootImage "$dir" "$boot" "$STORAGE/boot.img" "$desc"
 
-  # JO.SYS displays the initial hard-disk/CD-ROM boot menu before CONFIG.SYS.
-  if mdir -i "$boot" ::JO.SYS >/dev/null 2>&1; then
-    mattrib -i "$boot" -h -s -r ::JO.SYS >/dev/null 2>&1 || return 1
-    mdel -i "$boot" ::JO.SYS >/dev/null 2>&1 || return 1
-  fi
-
-  local temp="$TMP/win9x"
-  local config="$temp/CONFIG.SYS"
-  local autoexec="$temp/AUTOEXEC.BAT"
-  local patched="$temp/AUTOEXEC.NEW"
-
-  rm -rf "$temp" || return 1
-  mkdir -p "$temp" || return 1
-
-  if ! mcopy -i "$boot" ::CONFIG.SYS "$config" >/dev/null 2>&1; then
-    error "Failed to extract CONFIG.SYS from $desc boot image!"
-    return 1
-  fi
-
-  dos2unix "$config" >/dev/null 2>&1 || return 1
-
-  if ! grep -Eqi '^[[:space:]]*menuitem[[:space:]]*=[[:space:]]*NOCD[[:space:]]*,' "$config"; then
-    error "Failed to locate the Windows 98 no-CD startup option in $desc boot image!"
-    return 1
-  fi
-
-  if ! grep -Eqi '^[[:space:]]*menudefault[[:space:]]*=' "$config"; then
-    error "Failed to locate the Windows 98 startup menu in $desc boot image!"
-    return 1
-  fi
-
-  sed -i -E \
-    's|^[[:space:]]*menudefault[[:space:]]*=.*$|menudefault=NOCD,0|I' \
-    "$config" || return 1
-
-  unix2dos "$config" >/dev/null 2>&1 || return 1
-  mcopy -o -i "$boot" "$config" ::CONFIG.SYS >/dev/null 2>&1 || return 1
-
-  if ! mcopy -i "$boot" ::AUTOEXEC.BAT "$autoexec" >/dev/null 2>&1; then
-    error "Failed to extract AUTOEXEC.BAT from $desc boot image!"
-    return 1
-  fi
-
-  dos2unix "$autoexec" >/dev/null 2>&1 || return 1
-
-  local noCd quit
-  noCd=$(grep -Ein -m 1 '^[[:space:]]*IF[[:space:]]+"%config%"=="NOCD"[[:space:]]+GOTO[[:space:]]+QUIT[[:space:]]*$' "$autoexec" | cut -d: -f1) || noCd=""
-  quit=$(grep -Ein -m 1 '^[[:space:]]*:QUIT[[:space:]]*$' "$autoexec" | cut -d: -f1) || quit=""
-
-  if [ -z "$noCd" ] || [ -z "$quit" ]; then
-    error "Failed to locate the Windows 98 startup commands in $desc boot image!"
-    return 1
-  fi
-
-  sed -i "${noCd}s/GOTO[[:space:]]\\+QUIT/GOTO DOCKUR_SETUP/I" "$autoexec" || return 1
-
-  {
-    head -n "$((quit - 1))" "$autoexec"
-    cat <<'EOF'
-:DOCKUR_SETUP
-echo.
-echo Starting Windows 98 Setup, please wait...
-echo.
-A:\FDISK.EXE /MBR
-if errorlevel 1 goto DOCKUR_MBR_ERROR
-C:\WIN98\SETUP.EXE /IE /NF /IS /IQ
-goto QUIT
-:DOCKUR_MBR_ERROR
-echo Failed to prepare the Windows 98 master boot record.
-goto QUIT
-EOF
-    tail -n "+$quit" "$autoexec"
-  } > "$patched" || return 1
-
-  mv -f "$patched" "$autoexec" || return 1
-
-  unix2dos "$autoexec" >/dev/null 2>&1 || return 1
-  mcopy -o -i "$boot" "$autoexec" ::AUTOEXEC.BAT >/dev/null 2>&1 || return 1
-
-  if ! createWin9xSystemImage "$dir" "$STORAGE/setup.img" "$desc"; then
-    return 1
-  fi
-
-  if ! rm -rf "$temp"; then
-    warn "failed to clean temporary Windows 98 boot files!"
-  fi
-
-  return 0
+  return $?
 }
 
 prepareSIFInstall() {
