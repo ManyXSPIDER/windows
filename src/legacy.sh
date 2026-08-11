@@ -785,7 +785,7 @@ prepareLegacyInstall() {
   return 0
 }
 
-createWin9xBootImage() {
+createWin9xSystemImage() {
 
   local dir="$1"
   local image="$2"
@@ -803,7 +803,7 @@ createWin9xBootImage() {
   local entry base find_pid
   local entries=()
 
-  local msg="Writing $desc boot image..."
+  local msg="Creating system image..."
   info "$msg" && html "$msg"
 
   rm -rf -- "$temp" || return 1
@@ -920,7 +920,7 @@ createWin9xBootImage() {
     ! MTOOLSRC="$config" mformat -F -m 0xf8 -H "$start" w:; then
 
     rm -f -- "$tmp"
-    error "Failed to create the Windows 98 FAT32 boot image!"
+    error "Failed to create the Windows 98 FAT32 system image!"
     return 1
   fi
 
@@ -1012,8 +1012,8 @@ createWin9xBootImage() {
       conv=notrunc status=none || return 1
 
     # The Microsoft template intentionally leaves the FAT32 extended BPB alone.
-    # Set its BIOS drive number explicitly because QEMU exposes boot.img as hard
-    # disk 0x80, regardless of what default mformat happened to write there.
+    # Set its BIOS drive number explicitly because QEMU exposes the system image as
+    # hard disk 0x80, regardless of what default mformat happened to write there.
     printf '%b' '\x80' |
       dd of="$tmp" bs=1 seek="$((target_base + 0x40))" conv=notrunc status=none || return 1
 
@@ -1038,7 +1038,7 @@ createWin9xBootImage() {
         "$target_fsinfo_lead" != "52526141" || "$target_fsinfo_struct" != "72724161" ||
         "$drive" != "128" ]]; then
     rm -f -- "$tmp"
-    error "Failed to make the Windows 98 FAT32 boot image bootable!"
+    error "Failed to make the Windows 98 FAT32 system image bootable!"
     return 1
   fi
 
@@ -1311,13 +1311,13 @@ createWin9xBootImage() {
 
   if ! MTOOLSRC="$config" mdir w:/WIN98/SETUP.EXE >/dev/null; then
     rm -f -- "$tmp"
-    error "Failed to verify the Windows 98 boot image!"
+    error "Failed to verify the Windows 98 system image!"
     return 1
   fi
 
   if ! mv -f -- "$tmp" "$image"; then
     rm -f -- "$tmp"
-    error "Failed to save Windows 98 boot image: $image"
+    error "Failed to save Windows 98 system image: $image"
     return 1
   fi
 
@@ -1432,13 +1432,14 @@ prepareWin9xInstall() {
       ''
   } | unix2dos > "$target/MSBATCH.INF" || return 1
 
-  # Build the hard-disk boot image from the setup files themselves. Do not rely
+  # Build the hard-disk system image from the setup files themselves. Do not rely
   # on a particular El Torito floppy-image filename: some perfectly valid Win98
   # discs expose a differently named boot image, while the required DOS system
   # files are already present in the installation cabinets.
-  createWin9xBootImage "$dir" "$STORAGE/boot.img" "$desc"
+  createWin9xSystemImage "$dir" "$TMP/windows.img" "$desc" || return 1
+  SYSTEM="$TMP/windows.img"
 
-  return $?
+  return 0
 }
 
 prepareSIFInstall() {
