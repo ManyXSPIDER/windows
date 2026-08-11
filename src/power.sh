@@ -525,6 +525,10 @@ gracefulShutdown() {
     finish "$code"
   fi
 
+  if ! supportsACPI "$DETECTED"; then
+    abortDuringSetup "$code"
+  fi
+
   if ! ready; then
     abortDuringSetup "$code"
   fi
