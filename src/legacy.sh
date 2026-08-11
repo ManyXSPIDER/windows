@@ -1256,6 +1256,10 @@ prepareWin9xInstall() {
     batchKey=$(escapeSIFValue "$KEY") || return 1
   fi
 
+  # Win98 cannot reliably initialize with large amounts of RAM. Let Setup
+  # write the compatibility limit into SYSTEM.INI itself via UpdateInis, so the
+  # QEMU RAM setting does not need to be changed or persisted. MaxPhysPage is a
+  # hexadecimal count of 4 KiB pages: 0x20000 pages limits Windows to 512 MiB.
   {
     printf '%s\n' \
       '[BatchSetup]' \
@@ -1265,6 +1269,12 @@ prepareWin9xInstall() {
       'Signature="$CHICAGO$"' \
       'AdvancedINF=2.5' \
       'LayoutFile=layout.inf' \
+      '' \
+      '[Install]' \
+      'UpdateInis=Win9x.Memory' \
+      '' \
+      '[Win9x.Memory]' \
+      '%10%\system.ini,386Enh,,"MaxPhysPage=20000"' \
       '' \
       '[Setup]' \
       'Express=1' \
