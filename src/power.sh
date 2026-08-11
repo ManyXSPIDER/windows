@@ -529,6 +529,12 @@ gracefulShutdown() {
     abortDuringSetup "$code"
   fi
 
+  if [[ "${DETECTED,,}" == "win9"* || "${DETECTED,,}" == "winnt4" ]]; then
+    if hasSystemImage && [ ! -f "$STORAGE/windows.boot" ]; then
+      abortDuringSetup "$code"
+    fi
+  fi
+
   if ! ready; then
     abortDuringSetup "$code"
   fi
