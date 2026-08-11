@@ -437,12 +437,8 @@ extractImage() {
     return 1
   fi
 
-  required="$size"
-
-  if enabled "${UNPACK:-}"; then
-    getArchiveSize "$iso" archiveSize || return
-    required="$archiveSize"
-  fi
+  getArchiveSize "$iso" archiveSize || return
+  required=$((archiveSize + (archiveSize + 99) / 100))
 
   checkFreeSpace "$target" "$required" || return 1
 
@@ -451,7 +447,7 @@ extractImage() {
     return 1
   fi
 
-  /run/progress.sh "$target" "$size" "$msg ([P])..." &
+  /run/progress.sh "$target" "$required" "$msg ([P])..." &
 
   7z x "$iso" -o"$target" > /dev/null || {
     rc=$?
