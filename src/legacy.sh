@@ -790,6 +790,8 @@ createWin9xSystemImage() {
   local dir="$1"
   local image="$2"
   local desc="$3"
+  local setup="$4"
+  local options="$5"
 
   local temp="$TMP/win9x-image"
   local config="$temp/mtools.conf"
@@ -920,7 +922,7 @@ createWin9xSystemImage() {
     ! MTOOLSRC="$config" mformat -F -m 0xf8 -H "$start" w:; then
 
     rm -f -- "$tmp"
-    error "Failed to create the Windows 98 FAT32 system image!"
+    error "Failed to create the $desc FAT32 system image!"
     return 1
   fi
 
@@ -1038,7 +1040,7 @@ createWin9xSystemImage() {
         "$target_fsinfo_lead" != "52526141" || "$target_fsinfo_struct" != "72724161" ||
         "$drive" != "128" ]]; then
     rm -f -- "$tmp"
-    error "Failed to make the Windows 98 FAT32 system image bootable!"
+    error "Failed to make the $desc FAT32 system image bootable!"
     return 1
   fi
 
@@ -1052,21 +1054,21 @@ createWin9xSystemImage() {
     if [[ "$vbrsig" != "55aa" || "$stage2sig" != "55aa" ||
           "$fstype" != "FAT32   " || "$drive" != "128" ]]; then
       rm -f -- "$tmp"
-      error "Failed to update the Windows 98 FAT32 backup boot record!"
+      error "Failed to update the $desc FAT32 backup boot record!"
       return 1
     fi
 
   fi
 
-  # The CD boot image is not part of the Windows 98 installation contract.
+  # The CD boot image is not part of the Windows 9x installation contract.
   # Retail, OEM and repacked discs may use a differently named El Torito image
   # or omit an extracted floppy image entirely. The setup cabinets are a much
   # better source for the DOS kernel files because Setup itself ships them.
   #
-  # Windows 98 normally stores COMMAND.COM in PRECOPY1.CAB and WINBOOT.SYS in
-  # PRECOPY2.CAB. Windows 95 variants may keep both in PRECOPY1.CAB, so do not
-  # hardcode either cabinet number. Search every PRECOPY cabinet first and only
-  # fall back to the remaining CABs for unusual OEM/repacked media.
+  # The exact cabinet containing COMMAND.COM and WINBOOT.SYS varies between
+  # Windows 9x releases, so do not hardcode a cabinet number. Search every
+  # PRECOPY cabinet first and only fall back to the remaining CABs for unusual
+  # OEM/repacked media.
   #
   # WINBOOT.SYS is the setup-media form of IO.SYS. Copy it as IO.SYS on the
   # generated boot volume; COMMAND.COM keeps its original name. cabextract can
@@ -1170,7 +1172,7 @@ createWin9xSystemImage() {
 
   if ! wait "$find_pid"; then
     rm -f -- "$tmp"
-    error "Failed to enumerate Windows 98 files!"
+    error "Failed to enumerate $desc files!"
     return 1
   fi
 
@@ -1185,7 +1187,7 @@ createWin9xSystemImage() {
 
     if ! MTOOLSRC="$config" mcopy -Q -s "$entry" w:/; then
       rm -f -- "$tmp"
-      error "Failed to copy Windows 98 file: $entry"
+      error "Failed to copy $desc file: $entry"
       return 1
     fi
 
@@ -1196,9 +1198,9 @@ createWin9xSystemImage() {
       '@ECHO OFF' \
       'IF EXIST C:\WINDOWS\WIN.COM GOTO WINDOWS' \
       'ECHO.' \
-      'ECHO Starting Windows 98 Setup, please wait...' \
+      'ECHO Starting Windows Setup, please wait...' \
       'ECHO.' \
-      'C:\WIN98\SETUP.EXE /IE /NF /IS /IQ' \
+      "C:\$setup\SETUP.EXE $options" \
       'GOTO END' \
       ':WINDOWS' \
       'C:\WINDOWS\WIN.COM' \
@@ -1208,15 +1210,15 @@ createWin9xSystemImage() {
 
   MTOOLSRC="$config" mcopy -o "$autoexec" w:/AUTOEXEC.BAT || return 1
 
-  if ! MTOOLSRC="$config" mdir w:/WIN98/SETUP.EXE >/dev/null; then
+  if ! MTOOLSRC="$config" mdir "w:/$setup/SETUP.EXE" >/dev/null; then
     rm -f -- "$tmp"
-    error "Failed to verify the Windows 98 system image!"
+    error "Failed to verify the $desc system image!"
     return 1
   fi
 
   if ! mv -f -- "$tmp" "$image"; then
     rm -f -- "$tmp"
-    error "Failed to save Windows 98 system image: $image"
+    error "Failed to save $desc system image: $image"
     return 1
   fi
 
@@ -1235,20 +1237,30 @@ prepareWin9xInstall() {
   local dir="$3"
   local desc="$4"
 
-  # Only Windows 98 is prepared automatically for now. Keep the shared Win9x
-  # path available for other releases without changing their existing behavior.
-  [[ "${id,,}" == "win98"* ]] || return 0
+  local folder options="/IS /IQ" target
 
-  local target
-  target=$(find "$dir" -maxdepth 1 -type d -iname 'WIN98' -print -quit) || return 1
+  case "${id,,}" in
+    "win95"* )
+      folder="WIN95" ;;
+    "win98"* )
+      folder="WIN98"
+      options="/IE /NF $options" ;;
+    "win9x"* )
+      folder="WIN9X"
+      options="/IE /NF $options" ;;
+    * )
+      return 0 ;;
+  esac
+
+  target=$(find "$dir" -maxdepth 1 -type d -iname "$folder" -print -quit) || return 1
 
   if [ -z "$target" ]; then
-    error "Failed to locate the Windows 98 Setup folder in $desc ISO image!"
+    error "Failed to locate the $folder Setup folder in $desc ISO image!"
     return 1
   fi
 
   # Express setup still needs concrete identity values. If NameAndOrg is absent,
-  # Windows 98 stops during GUI setup for the user's name/company; if Network is
+  # Windows 9x stops during GUI setup for the user's name/company; if Network is
   # missing the identity fields, it later stops for the computer name/workgroup.
   # Win9x has no useful "*" computer-name generator, so provide a valid default
   # when HOST was not configured.
@@ -1272,7 +1284,7 @@ prepareWin9xInstall() {
     batchKey=$(escapeSIFValue "$KEY") || return 1
   fi
 
-  # Limit the memory Win98 itself can address without changing QEMU's RAM_SIZE.
+  # Limit the memory Win9x itself can address without changing QEMU's RAM_SIZE.
   # Setup may use SYSTEM.CB for its minimal protected-mode/fallback startup, so
   # keep the limit in both SYSTEM.INI and SYSTEM.CB.
   {
@@ -1343,10 +1355,10 @@ prepareWin9xInstall() {
   } | unix2dos > "$target/MSBATCH.INF" || return 1
 
   # Build the hard-disk system image from the setup files themselves. Do not rely
-  # on a particular El Torito floppy-image filename: some perfectly valid Win98
+  # on a particular El Torito floppy-image filename: some perfectly valid Win9x
   # discs expose a differently named boot image, while the required DOS system
   # files are already present in the installation cabinets.
-  createWin9xSystemImage "$dir" "$TMP/windows.img" "$desc" || return 1
+  createWin9xSystemImage "$dir" "$TMP/windows.img" "$desc" "$folder" "$options" || return 1
   SYSTEM="$TMP/windows.img"
 
   return 0
