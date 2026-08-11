@@ -560,8 +560,7 @@ skipInstall() {
     fi
   fi
 
-  if [[ "${VERSION,,}" == "win98"* ]] &&
-    [ -n "$previousBase" ] && [ -s "$STORAGE/boot.img" ]; then
+  if [ -n "$previousBase" ] && [ -s "$STORAGE/boot.img" ]; then
     BOOT="$STORAGE/boot.img"
     return 0
   fi
