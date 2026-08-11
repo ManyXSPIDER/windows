@@ -1145,52 +1145,6 @@ createWin9xSystemImage() {
 
   rm -rf -- "$cab_temp" || :
 
-  # The largest part of the graphical Setup copy phase is not raw disk I/O: the
-  # guest repeatedly opens the numbered WIN98_XX.CAB payload files,
-  # decompresses them with 1990s-era code, and writes thousands of small files back
-  # to the same virtual disk. Do that decompression once on the host instead.
-  #
-  # Add loose copies of the main Windows payload to the generated disk. When
-  # host expansion succeeds, those numbered WIN98_XX.CAB files are removed
-  # again below. This deliberately leaves Setup no compressed fallback for them,
-  # so a successful installation proves that the loose source is actually used.
-  #
-  # Restrict extraction to the numbered WIN98_XX.CAB payload set. Flattening
-  # every CAB on OEM media would be unsafe because separate driver/component
-  # cabinet groups can contain the same filename with different intended versions.
-  # Keep special cabinets such as WIN98_OL.CAB intact because Setup may request
-  # the cabinet itself later in the installation.
-  local expanded="$temp/expanded"
-  local -a win98_cabs=() expanded_files=()
-
-  mapfile -d '' win98_cabs < <(
-    find "$dir" -type f -iname 'WIN98_[0-9][0-9].CAB' -print0 | sort -zV
-  )
-
-  find_pid=$!
-
-  if ! wait "$find_pid"; then
-    rm -f -- "$tmp"
-    error "Failed to enumerate Windows 98 main setup cabinets!"
-    return 1
-  fi
-
-  if (( ${#win98_cabs[@]} > 0 )); then
-
-    rm -rf -- "$expanded" || return 1
-    mkdir -p "$expanded" || return 1
-
-    # -s limits cabextract to the explicitly supplied main cabinets. Without it,
-    # a spanning cabinet is allowed to pull in a neighbouring driver/component
-    # cabinet automatically, which would defeat the careful scope above. -L is
-    # harmless on FAT and makes collisions/case differences deterministic.
-    if ! cabextract -q -L -s -d "$expanded" "${win98_cabs[@]}" >/dev/null 2>&1; then
-      rm -rf -- "$expanded" || :
-      warn "Failed to pre-expand Windows 98 setup cabinets, using compressed setup files instead."
-    fi
-
-  fi
-
   {
     printf '%s\n' \
       '[Options]' \
@@ -1236,61 +1190,6 @@ createWin9xSystemImage() {
     fi
 
   done
-
-  # If the host successfully expanded the main Windows cabinets, remove those
-  # same cabinets from the generated FAT32 source before adding the loose files.
-  # Do this only after the complete ISO tree has been copied so the normal copy
-  # path remains unchanged, and only for cabinets we actually expanded. Keeping
-  # PRECOPY and all other driver/component cabinets untouched preserves the rest
-  # of the original Setup source while making this experiment conclusive.
-  if [ -d "$expanded" ]; then
-
-    local cab relative
-
-    for cab in "${win98_cabs[@]}"; do
-      relative="${cab#"$dir"/}"
-
-      if ! MTOOLSRC="$config" mdel "w:/$relative"; then
-        rm -f -- "$tmp"
-        error "Failed to remove pre-expanded Windows 98 setup cabinet: $relative"
-        return 1
-      fi
-    done
-
-  fi
-
-  # Overlay the host-expanded main cabinet payload only after the original WIN98
-  # directory has been copied and its matching main cabinets have been removed.
-  # Keep each mcopy invocation bounded so a media set containing thousands of
-  # files cannot hit the host's command-line size limit.
-  if [ -d "$expanded" ]; then
-
-    mapfile -d '' expanded_files < <(
-      # Keep the generated unattended answer file that was already copied from
-      # the prepared WIN98 source. If an expanded cabinet contains MSBATCH.INF,
-      # overlaying that stock copy here would silently replace our generated one.
-      find "$expanded" -type f ! -iname 'MSBATCH.INF' -print0
-    )
-
-    find_pid=$!
-
-    if ! wait "$find_pid"; then
-      rm -f -- "$tmp"
-      error "Failed to enumerate pre-expanded Windows 98 setup files!"
-      return 1
-    fi
-
-    local index count=${#expanded_files[@]}
-
-    for (( index=0; index<count; index+=256 )); do
-      if ! MTOOLSRC="$config" mcopy -Q -o "${expanded_files[@]:index:256}" w:/WIN98/; then
-        rm -f -- "$tmp"
-        error "Failed to add pre-expanded Windows 98 setup files!"
-        return 1
-      fi
-    done
-
-  fi
 
   {
     printf '%s\n' \
