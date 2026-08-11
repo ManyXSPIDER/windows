@@ -1084,7 +1084,7 @@ supportsXML() {
   supportsUnattended "$id" || return 1
 
   case "${id,,}" in
-    "win9"* | "winnt4" | "reactos" )
+    "win9"* )
       return 1 ;;
   esac
 
