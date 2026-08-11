@@ -225,7 +225,7 @@ prepareWindowsImage() {
     fi
 
     # Bootable ISOs can be reused unchanged with the generated setup image.
-    if (( ! extracted )) && ! needsExtraction "$iso"; then
+    if (( ! extracted )); then
 
       useOriginalImage "$iso" || {
         error "Failed to preserve the original installation image!"
