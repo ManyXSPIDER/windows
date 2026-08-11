@@ -774,9 +774,8 @@ prepareLegacyInstall() {
 createWin9xBootImage() {
 
   local dir="$1"
-  local boot="$2"
-  local image="$3"
-  local desc="$4"
+  local image="$2"
+  local desc="$3"
 
   local temp="$TMP/win9x-image"
   local config="$temp/mtools.conf"
@@ -1045,14 +1044,92 @@ createWin9xBootImage() {
 
   fi
 
-  local system
-  for system in IO.SYS COMMAND.COM; do
-    if ! mcopy -i "$boot" "::$system" "$temp/$system" >/dev/null 2>&1; then
+  # The CD boot image is not part of the Windows 98 installation contract.
+  # Retail, OEM and repacked discs may use a differently named El Torito image
+  # or omit an extracted floppy image entirely. The setup cabinets are a much
+  # better source for the DOS kernel files because Setup itself ships them.
+  #
+  # Windows 98 normally stores COMMAND.COM in PRECOPY1.CAB and WINBOOT.SYS in
+  # PRECOPY2.CAB. Windows 95 variants may keep both in PRECOPY1.CAB, so do not
+  # hardcode either cabinet number. Search every PRECOPY cabinet first and only
+  # fall back to the remaining CABs for unusual OEM/repacked media.
+  #
+  # WINBOOT.SYS is the setup-media form of IO.SYS. Copy it as IO.SYS on the
+  # generated boot volume; COMMAND.COM keeps its original name. cabextract can
+  # follow multi-part cabinet sets automatically, which also covers a file that
+  # happens to span into the next cabinet.
+  local cab source_name target_name extracted
+  local cab_temp="$temp/cab"
+  local -a precopy_cabs=() other_cabs=()
+
+  mapfile -d '' precopy_cabs < <(
+    find "$dir" -type f -iname 'PRECOPY*.CAB' -print0
+  )
+
+  find_pid=$!
+
+  if ! wait "$find_pid"; then
+    rm -f -- "$tmp"
+    error "Failed to enumerate Windows 9x setup cabinets!"
+    return 1
+  fi
+
+  mapfile -d '' other_cabs < <(
+    find "$dir" -type f -iname '*.CAB' ! -iname 'PRECOPY*.CAB' -print0
+  )
+
+  find_pid=$!
+
+  if ! wait "$find_pid"; then
+    rm -f -- "$tmp"
+    error "Failed to enumerate Windows 9x setup cabinets!"
+    return 1
+  fi
+
+  if (( ${#precopy_cabs[@]} == 0 && ${#other_cabs[@]} == 0 )); then
+    rm -f -- "$tmp"
+    error "Failed to locate Windows 9x setup cabinets in $desc ISO image!"
+    return 1
+  fi
+
+  for source_name in COMMAND.COM WINBOOT.SYS; do
+
+    target_name="$source_name"
+    [[ "$source_name" == "WINBOOT.SYS" ]] && target_name="IO.SYS"
+    extracted=""
+
+    for cab in "${precopy_cabs[@]}" "${other_cabs[@]}"; do
+
+      rm -rf -- "$cab_temp" || return 1
+      mkdir -p "$cab_temp" || return 1
+
+      # -F avoids unpacking a complete cabinet just to obtain one small system
+      # file. -L normalizes the extracted name so case differences in localized
+      # or repacked media do not matter; find below remains case-insensitive as
+      # an additional safeguard. A cabinet that simply lacks the requested file
+      # is not an error here: continue with the next candidate.
+      if ! cabextract -q -L -F "$source_name" -d "$cab_temp" "$cab" >/dev/null 2>&1; then
+        continue
+      fi
+
+      extracted=$(find "$cab_temp" -type f -iname "$source_name" -print -quit) || return 1
+
+      if [ -n "$extracted" ] && [ -s "$extracted" ]; then
+        cp -f -- "$extracted" "$temp/$target_name" || return 1
+        break
+      fi
+
+    done
+
+    if [ ! -s "$temp/$target_name" ]; then
       rm -f -- "$tmp"
-      error "Failed to extract $system from the Windows 98 boot image!"
+      error "Failed to extract $source_name from the Windows 9x setup cabinets!"
       return 1
     fi
+
   done
+
+  rm -rf -- "$cab_temp" || :
 
   {
     printf '%s\n' \
@@ -1219,15 +1296,11 @@ prepareWin9xInstall() {
       ''
   } | unix2dos > "$target/MSBATCH.INF" || return 1
 
-  local boot
-  boot=$(find "$dir" -maxdepth 2 -type f -iname 'Boot-1.44M.img' -print -quit) || return 1
-
-  if [ -z "$boot" ]; then
-    error "Failed to locate the Windows 98 boot image in $desc ISO image!"
-    return 1
-  fi
-
-  createWin9xBootImage "$dir" "$boot" "$STORAGE/boot.img" "$desc"
+  # Build the hard-disk boot image from the setup files themselves. Do not rely
+  # on a particular El Torito floppy-image filename: some perfectly valid Win98
+  # discs expose a differently named boot image, while the required DOS system
+  # files are already present in the installation cabinets.
+  createWin9xBootImage "$dir" "$STORAGE/boot.img" "$desc"
 
   return $?
 }
