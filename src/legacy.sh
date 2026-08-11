@@ -511,13 +511,18 @@ writeSIF() {
       '    Hibernation="No"' \
       '' \
       '[GuiUnattended]' \
-      '    OEMSkipRegional=1' '    OemSkipWelcome=1' "    AdminPassword=\"$sifPassword\"" '    TimeZone=4'
+      '    OEMSkipRegional=1' \
+      '    OemSkipWelcome=1' \
+      "    AdminPassword=\"$sifPassword\"" \
+      '    TimeZone=4'
 
     if disabled "$AUTOLOGIN"; then
-      printf '%s\n' '    AutoLogon=No'
+      printf '%s\n' \
+        '    AutoLogon=No'
     else
       printf '%s\n' \
-        '    AutoLogon=Yes' '    AutoLogonCount=65432'
+        '    AutoLogon=Yes' \
+        '    AutoLogonCount=65432'
     fi
 
     printf '%s\n' \
@@ -544,14 +549,23 @@ writeSIF() {
       '' \
       '[URL]' \
       '    Home_Page = http://www.google.com' \
-      '    Search_Page = http://www.google.com' '' '[TerminalServices]' '    AllowConnections=1' ''
+      '    Search_Page = http://www.google.com' \
+      '' \
+      '[TerminalServices]' \
+      '    AllowConnections=1' \
+      ''
   } | unix2dos > "$target/WINNT.SIF" || return 1
 
   if [[ "$driver" == "2k3" ]]; then
     {
       printf '%s\n' \
         '[Components]' \
-        '    TerminalServer=On' '' '[LicenseFilePrintData]' '    AutoMode=PerServer' '    AutoUsers=5' ''
+        '    TerminalServer=On' \
+        '' \
+        '[LicenseFilePrintData]' \
+        '    AutoMode=PerServer' \
+        '    AutoUsers=5' \
+        ''
     } | unix2dos >> "$target/WINNT.SIF" || return 1
   fi
 
@@ -1404,6 +1418,7 @@ prepareWin9xInstall() {
       'ShowEula=0' \
       'Network=1' \
       'NoPrompt2Boot=1' \
+      'TimeZone=Pacific' \
       '' \
       '[NameAndOrg]' \
       "Name=\"$batchUsername\"" \
