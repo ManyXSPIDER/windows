@@ -1105,6 +1105,19 @@ supportsSIF() {
 
 supportsACPI() {
 
+  case "${id,,}" in
+
+    "win9"* | "winnt4" )
+
+      # Windows 9x does not respond to ACPI during setup,
+      # so disable it during the first run of the container.
+  
+      if [ ! -f "$STORAGE/windows.boot" ]; then
+        return 1
+      fi ;;
+
+  esac
+
   return 0
 }
 
