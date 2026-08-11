@@ -1252,7 +1252,10 @@ createWin9xBootImage() {
   if [ -d "$expanded" ]; then
 
     mapfile -d '' expanded_files < <(
-      find "$expanded" -type f -print0
+      # Keep the generated unattended answer file that was already copied from
+      # the prepared WIN98 source. If an expanded cabinet contains MSBATCH.INF,
+      # overlaying that stock copy here would silently replace our generated one.
+      find "$expanded" -type f ! -iname 'MSBATCH.INF' -print0
     )
 
     find_pid=$!
@@ -1354,30 +1357,9 @@ prepareWin9xInstall() {
     batchKey=$(escapeSIFValue "$KEY") || return 1
   fi
 
-  # Win98 can fail on its first protected-mode start before MSBATCH.INF's
-  # [Install] directives have had a chance to update SYSTEM.INI. Temporarily cap
-  # only this installation process at 512 MiB so Setup can reach that phase. Do
-  # not persist the cap: on later container starts the user's normal RAM_SIZE is
-  # restored, while SYSTEM.INI limits what Win98 itself actually uses.
-  #
-  # RAM_SIZE has already been normalized by the base memory code before Windows
-  # media preparation. Keep an explicitly smaller fixed allocation untouched;
-  # dynamic "max"/"half" values are capped because their resolved size can be
-  # far beyond what Win98 can initialize with.
-  local ramBytes=0
-
-  case "${RAM_SIZE,,}" in
-    "" | "max" | "half" )
-      RAM_SIZE="512M" ;;
-    * )
-      ramBytes=$(numfmt --from=iec "$RAM_SIZE") || return 1
-      (( ramBytes > 536870912 )) && RAM_SIZE="512M" ;;
-  esac
-
-  # Once Setup is running safely, make the workaround permanent inside Windows.
-  # MaxPhysPage is a hexadecimal count of 4 KiB pages, so 0x20000 caps visible
-  # physical memory at 512 MiB. VCache sizes itself from installed physical RAM
-  # and can exhaust Win9x's system arena independently, so cap it to 64 MiB too.
+  # Limit the memory Win98 itself can address without changing QEMU's RAM_SIZE.
+  # Setup may use SYSTEM.CB for its minimal protected-mode/fallback startup, so
+  # keep the limit in both SYSTEM.INI and SYSTEM.CB.
   {
     printf '%s\n' \
       '[BatchSetup]' \
@@ -1389,11 +1371,14 @@ prepareWin9xInstall() {
       'LayoutFile=layout.inf' \
       '' \
       '[Install]' \
-      'UpdateInis=Win9x.Memory' \
+      'UpdateInis=Win9x.SystemIni,Win9x.SystemCb' \
       '' \
-      '[Win9x.Memory]' \
+      '[Win9x.SystemIni]' \
       '%10%\system.ini,386Enh,,"MaxPhysPage=20000"' \
       '%10%\system.ini,vcache,,"MaxFileCache=65536"' \
+      '' \
+      '[Win9x.SystemCb]' \
+      '%10%\system.cb,386Enh,,"MaxPhysPage=20000"' \
       '' \
       '[Setup]' \
       'Express=1' \
