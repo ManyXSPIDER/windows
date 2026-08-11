@@ -197,7 +197,7 @@ prepareWindowsImage() {
   local dir="$2"
   local boot="$3"
 
-  if [[ "${DETECTED,,}" == "win98"* ]] && [ -s "$STORAGE/boot.img" ]; then
+  if [ -s "$STORAGE/boot.img" ]; then
 
     removeImage "$iso" || {
       error "Failed to remove the source installation image!"
