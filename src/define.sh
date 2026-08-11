@@ -1105,6 +1105,8 @@ supportsSIF() {
 
 supportsACPI() {
 
+  local id="$1"
+
   case "${id,,}" in
 
     "win9"* | "winnt4" )
