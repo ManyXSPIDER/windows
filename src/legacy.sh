@@ -1254,15 +1254,17 @@ prepareWin9xInstall() {
   # when HOST was not configured.
   local host="${HOST:-Docker}"
   local username="${USERNAME:-Docker}"
+  local password="${PASSWORD:-admin}"
   local workgroup="${WORKGROUP:-WORKGROUP}"
 
   validateComputerName "$host" || return 1
 
   # MSBATCH.INF and WINNT.SIF both use quoted INF-style values. Reuse the SIF
   # escaping helper so quotes and percent signs cannot alter the answer file.
-  local batchHost batchUsername batchOrganization batchWorkgroup batchKey=""
+  local batchHost batchUsername batchPassword batchOrganization batchWorkgroup batchKey=""
   batchHost=$(escapeSIFValue "$host") || return 1
   batchUsername=$(escapeSIFValue "$username") || return 1
+  batchPassword=$(escapeSIFValue "$password") || return 1
   batchOrganization=$(escapeSIFValue "$APP for $ENGINE") || return 1
   batchWorkgroup=$(escapeSIFValue "$workgroup") || return 1
 
@@ -1291,7 +1293,16 @@ prepareWin9xInstall() {
       'HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","ProductId",,"12345-OEM-1234567-12345"' \
       'HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","ProductKey",,"CDKey"' \
       "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\",\"RegisteredOwner\",,\"$batchUsername\"" \
-      "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\",\"RegisteredOrganization\",,\"$batchOrganization\"" \
+      "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\",\"RegisteredOrganization\",,\"$batchOrganization\""
+
+    if ! disabled "$AUTOLOGIN"; then
+      printf '%s\n' \
+        'HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Winlogon","AutoAdminLogon",,"1"' \
+        "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\Winlogon\",\"DefaultUserName\",,\"$batchUsername\"" \
+        "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\Winlogon\",\"DefaultPassword\",,\"$batchPassword\""
+    fi
+
+    printf '%s\n' \
       '' \
       '[Win9x.SystemIni]' \
       '%10%\system.ini,386Enh,,"MaxPhysPage=20000"' \
