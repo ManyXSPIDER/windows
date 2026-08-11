@@ -1352,15 +1352,30 @@ getLink1() {
       sum="62b6c91563bad6cd12a352aa018627c314cfc5162d8e9f8af0756a642e602a46"
       url="xp/professional/en_windows_xp_professional_with_service_pack_3_x86_cd_x14-80428.iso"
       ;;
+    "win2kx86" )
+      size=331701982
+      sum="a93251b31f92316411bb48458a695d9051b13cdeba714c46f105012fdda45bf3"
+      url="2000/5.00.2195.6717_x86fre_client-professional_retail_en-us.7z"
+      ;;
+    "win9x" )
+      size=448957271
+      sum="36e75592cf89e072e165da60100f91ca59b7667be90494f1aa4a78091011cfea"
+      url="9x/me/Windows%20Me_en.zip"
+      ;;
+    "win98" )
+      size=558263127
+      sum="980bfc9abc93c3104d1a00690c5db702efda7a377de7e06cda61889a972e2e08"
+      url="9x/98/se/Microsoft%20Windows%2098%20Second%20Edition%20%284.10.2222%29.rar"
+      ;;
     "win95" )
       size=422127699
       sum="5456632a73a3c70f8e5ee566374876266a81f61968e623ef5500028dec8e2979"
       url="9x/95/Microsoft%20Windows%2095C%20%284.03.1216.osr2.5%29.zip"
       ;;
-    "win2kx86" )
-      size=331701982
-      sum="a93251b31f92316411bb48458a695d9051b13cdeba714c46f105012fdda45bf3"
-      url="2000/5.00.2195.6717_x86fre_client-professional_retail_en-us.7z"
+    "winnt4" )
+      size=323070637
+      sum="30b93288e3cd17bf91b915b951e6ff25e6cdf26b062352341e066b985229a731"
+      url="nt/Microsoft%20Windows%20NT%204.0%20Workstation%20%284.00.1381.1.sp1%29.rar"
       ;;
   esac
 
