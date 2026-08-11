@@ -259,9 +259,10 @@ legacyBootReady() {
 
 ready() {
 
-  # The marker means installation completed previously, so shutdown no longer
-  # needs to infer guest readiness from firmware output.
+  # The marker means installation completed previously, so shutdown
+  # no longer needs to infer guest readiness from firmware output.
   [ -f "$STORAGE/windows.boot" ] && return 0
+
   [ ! -s "$QEMU_PTY" ] && return 1
 
   if [[ "${BOOT_MODE,,}" == "windows_legacy" ]]; then
@@ -346,11 +347,11 @@ sendKey() {
 needsBootKey() {
 
   [ ! -s "$BOOT" ] && return 1
+
   hasCompletedInstall && return 1
+  supportsBootKey "$DETECTED" || return 1
 
-  supportsBootKey "$DETECTED"
-
-  return $?
+  return 0
 }
 
 bootKeyReady() {
@@ -433,10 +434,7 @@ finish() {
     markWindowsBooted
   fi
 
-  cleanupHelpers \
-    "${SMB_PID:-}" \
-    "${NMB_PID:-}" \
-    "${DDN_PID:-}"
+  cleanupHelpers "${SMB_PID:-}" "${NMB_PID:-}" "${DDN_PID:-}"
 
   if ! waitQemuExit 10; then
     warn "Timed out while waiting for $(app) to exit!"
@@ -527,12 +525,6 @@ gracefulShutdown() {
 
   if ! supportsACPI "$DETECTED"; then
     abortDuringSetup "$code"
-  fi
-
-  if [[ "${DETECTED,,}" == "win9"* || "${DETECTED,,}" == "winnt4" ]]; then
-    if hasSystemImage && [ ! -f "$STORAGE/windows.boot" ]; then
-      abortDuringSetup "$code"
-    fi
   fi
 
   if ! ready; then
