@@ -458,14 +458,16 @@ abortDuringSetup() {
 
   local code="$1"
 
-  # Before Windows boots from disk, ACPI may be ignored or interpreted by setup
-  # itself. Terminate QEMU directly instead of waiting for a graceful shutdown.
-  if [[ "${DETECTED,,}" != "reactos" ]] || [ -n "${CUSTOM:-}" ]; then
-    info "Cannot send ACPI signal during $(app) setup, terminating..."
-  else
+  if [[ "${DETECTED,,}" == "win9"* ]]; then
+    info "Windows 9x does not support ACPI shutdown, terminating..."
+  elif [[ "${DETECTED,,}" == "reactos" ]] && [ -z "${CUSTOM:-}" ]; then
     info "ReactOS LiveCD does not support ACPI shutdown, terminating..."
+  elif
+    info "Cannot send ACPI signal during $(app) setup, terminating..."
   fi
 
+  # Before Windows boots from disk, ACPI may be ignored or interpreted by setup
+  # itself. Terminate QEMU directly instead of waiting for a graceful shutdown.
   terminateQemu
 
   if ! waitQemuExit 10; then
