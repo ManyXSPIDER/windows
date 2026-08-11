@@ -462,7 +462,7 @@ abortDuringSetup() {
     info "Windows 9x does not support ACPI shutdown, terminating..."
   elif [[ "${DETECTED,,}" == "reactos" ]] && [ -z "${CUSTOM:-}" ]; then
     info "ReactOS LiveCD does not support ACPI shutdown, terminating..."
-  elif
+  else
     info "Cannot send ACPI signal during $(app) setup, terminating..."
   fi
 
