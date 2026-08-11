@@ -346,7 +346,7 @@ sendKey() {
 needsBootKey() {
 
   [ ! -s "$BOOT" ] && return 1
-  [ -f "$STORAGE/windows.boot" ] && return 1
+  hasCompletedInstall && return 1
 
   supportsBootKey "$DETECTED"
 
