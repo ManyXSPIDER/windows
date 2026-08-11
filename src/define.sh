@@ -1352,6 +1352,11 @@ getLink1() {
       sum="62b6c91563bad6cd12a352aa018627c314cfc5162d8e9f8af0756a642e602a46"
       url="xp/professional/en_windows_xp_professional_with_service_pack_3_x86_cd_x14-80428.iso"
       ;;
+    "win95" )
+      size=422127699
+      sum="5456632a73a3c70f8e5ee566374876266a81f61968e623ef5500028dec8e2979"
+      url="9x/95/Microsoft%20Windows%2095C%20%284.03.1216.osr2.5%29.zip"
+      ;;
     "win2kx86" )
       size=331701982
       sum="a93251b31f92316411bb48458a695d9051b13cdeba714c46f105012fdda45bf3"
@@ -1642,9 +1647,9 @@ getLink4() {
       url="windows-me_202209/Windows%20ME.ISO"
       ;;
     "win98" )
-      size=652738560
+      size=655591424
       sum="2adfb46df8a9c7bbd2f67bff07461cc2f9d9ec8e01f0e112cb044c9e3e62f607"
-      url="WIN_98SE_RUS/en_windows_98se_115_oem.iso"
+      url="windows-98-se-isofile/Windows%2098%20Second%20Edition.iso"
       ;;
     "win95" )
       size=618229760
