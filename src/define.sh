@@ -1105,13 +1105,6 @@ supportsSIF() {
 
 supportsACPI() {
 
-  local id="$1"
-
-  case "${id,,}" in
-    "win9"* | "winnt4" )
-      return 1 ;;
-  esac
-
   return 0
 }
 
