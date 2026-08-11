@@ -797,6 +797,8 @@ createWin9xSystemImage() {
   local config="$temp/mtools.conf"
   local autoexec="$temp/AUTOEXEC.BAT"
   local msdos="$temp/MSDOS.SYS"
+  local patcher="$temp/PATCH9X.EXE"
+  local dpmi="$temp/CWSDPMI.EXE"
   local tmp="${image}.tmp"
   local size=$((261 * 255 * 63 * 512))
   local start=63
@@ -811,6 +813,13 @@ createWin9xSystemImage() {
   rm -rf -- "$temp" || return 1
   mkdir -p "$temp" || return 1
   rm -f -- "$tmp" || return 1
+
+  if ! mcopy -i /run/patcher9x.ima ::PATCH9X.EXE "$patcher" ||
+    ! mcopy -i /run/patcher9x.ima ::CWSDPMI.EXE "$dpmi"; then
+
+    error "Failed to extract Patcher9x utilities!"
+    return 1
+  fi
 
   # mtools can create a perfectly valid FAT32 filesystem, including its BPB,
   # FSInfo sector and backup boot area, but its generic boot code cannot start
@@ -1193,17 +1202,32 @@ createWin9xSystemImage() {
 
   done
 
+  MTOOLSRC="$config" mcopy -o "$patcher" "w:/$setup/PATCH9X.EXE" || return 1
+  MTOOLSRC="$config" mcopy -o "$dpmi" "w:/$setup/CWSDPMI.EXE" || return 1
+
   {
     printf '%s\n' \
       '@ECHO OFF' \
+      'C:' \
       'IF EXIST C:\WINDOWS\WIN.COM GOTO WINDOWS' \
+      "CD \$setup" \
+      'IF EXIST PATCH9X.OK GOTO SETUP' \
+      "PATCH9X.EXE -auto C:\$setup" \
+      'IF ERRORLEVEL 1 GOTO PATCHFAIL' \
+      'ECHO OK>PATCH9X.OK' \
+      ':SETUP' \
       'ECHO.' \
       'ECHO Starting Windows Setup, please wait...' \
       'ECHO.' \
-      "C:\$setup\SETUP.EXE $options" \
+      "SETUP.EXE $options" \
+      'GOTO END' \
+      ':PATCHFAIL' \
+      'ECHO.' \
+      'ECHO Failed to patch Windows Setup!' \
       'GOTO END' \
       ':WINDOWS' \
-      'C:\WINDOWS\WIN.COM' \
+      'CD \WINDOWS' \
+      'WIN.COM' \
       ':END' \
       ''
   } | unix2dos > "$autoexec" || return 1
