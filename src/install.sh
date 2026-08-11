@@ -66,9 +66,8 @@ selectWindowsImage() {
   local dir="$2"
   local boot="$3"
 
-  local rc
-
   XML=""
+  SYSTEM=""
   FB="falling back to manual installation!"
 
   normalizeDetected || :
@@ -104,7 +103,7 @@ selectWindowsImage() {
 
     detectIsoImage "$iso" && return 0
 
-    rc=$?
+    local rc=$?
     if (( rc != 1 )); then
       error "Failed to inspect the Windows installation ISO!"
       return 76
@@ -128,7 +127,7 @@ selectWindowsImage() {
 
   detectImage "$dir" && return 0
 
-  rc=$?
+  local rc=$?
   if (( rc != 1 )); then
     error "Failed to detect the extracted Windows installation image!"
     return 76
@@ -197,15 +196,21 @@ prepareWindowsImage() {
   local dir="$2"
   local boot="$3"
 
-  if [ -s "$STORAGE/boot.img" ]; then
+  if [ -n "$SYSTEM" ]; then
+
+    hasImage "$SYSTEM" || {
+      error "Failed to find the generated Windows system image!"
+      return 94
+    }
 
     removeImage "$iso" || {
       error "Failed to remove the source installation image!"
       return 96
     }
 
-    BOOT="$STORAGE/boot.img"
+    BOOT="$SYSTEM"
     return 0
+
   fi
 
   # Keep all run-specific automation on the setup image for XML-capable media.
@@ -365,9 +370,9 @@ startInstall() {
   (( rc > 1 )) && return "$rc"
   (( rc )) || return 1
 
-  if [ -z "$previousBase" ] && hasData; then
+  if [ -z "$previousBase" ] && hasInstalledDisk; then
 
-    if enabled "$SHUTDOWN" && [ ! -f "$STORAGE/windows.boot" ]; then
+    if enabled "$SHUTDOWN" && ! hasCompletedInstall; then
       discardPrevious "" || return 50
     else
       if ! backupPrevious ""; then
@@ -502,7 +507,7 @@ skipInstall() {
 
     # Older releases may have left a rebuilt custom ISO at its synthetic source
     # identity. A completed installation no longer needs that installation media.
-    if [[ "${previousBase,,}" == "windows."* ]] && hasData && [ -f "$marker" ]; then
+    if [[ "${previousBase,,}" == "windows."* ]] && hasCompletedInstall; then
 
       if ! rm -f -- "$STORAGE/$previousBase"; then
         error "Failed to remove obsolete ISO file \"$STORAGE/$previousBase\" !"
@@ -515,7 +520,7 @@ skipInstall() {
     # existing installation, but discard stale media when no disk exists yet.
     if [[ "${STORAGE,,}/${previousBase,,}" != "${iso,,}" ]]; then
 
-      if ! hasData; then
+      if ! hasInstalledDisk; then
 
         if ! rm -f -- "$STORAGE/$previousBase"; then
           error "Failed to remove ISO file \"$STORAGE/$previousBase\" !"
@@ -536,7 +541,7 @@ skipInstall() {
         else
           method="your custom .iso file was removed"
 
-          if hasData && [ -f "$marker" ]; then
+          if hasCompletedInstall; then
             info "Detected that $method, will be ignored."
             return 0
           fi
@@ -544,7 +549,7 @@ skipInstall() {
         fi
       fi
 
-      if enabled "$SHUTDOWN" && [ ! -f "$marker" ]; then
+      if enabled "$SHUTDOWN" && ! hasCompletedInstall; then
         discardPrevious "$STORAGE/$previousBase" || return 50
         return 1
       fi
@@ -560,8 +565,8 @@ skipInstall() {
     fi
   fi
 
-  if [ -n "$previousBase" ] && [ -s "$STORAGE/boot.img" ]; then
-    BOOT="$STORAGE/boot.img"
+  if [ -n "$previousBase" ] && hasSystemImage; then
+    BOOT="$STORAGE/windows.img"
     return 0
   fi
 
@@ -644,6 +649,16 @@ finishInstall() {
     return 1
   }
 
+  if [ -n "$SYSTEM" ]; then
+
+    if ! mv -f -- "$SYSTEM" "$STORAGE/windows.img"; then
+      error "Failed to finalize the Windows system image!"
+      return 1
+    fi
+
+    BOOT="$STORAGE/windows.img"
+  fi
+
   if ! rm -rf -- "$TMP"; then
     error "Failed to remove directory \"$TMP\" !"
     return 1
@@ -656,7 +671,7 @@ findFile() {
 
   local fname="$1"
   local dir file base
-  local boot="$STORAGE/windows.boot"
+  local marker="$STORAGE/windows.boot"
 
   dir=$(find / -maxdepth 1 -type d -iname "$fname" -print -quit) || return 1
 
@@ -665,7 +680,7 @@ findFile() {
   fi
 
   if [ -d "$dir" ]; then
-    if ! hasDisk || [ ! -f "$boot" ]; then
+    if ! hasSystemImage && { ! hasDisk || [ ! -f "$marker" ]; }; then
       error "The bind $dir maps to a file that does not exist!" && return 1
     fi
   fi
@@ -741,6 +756,22 @@ hasImage() {
   local iso="$1"
 
   [ -f "$iso" ] && [ -s "$iso" ]
+}
+
+hasSystemImage() {
+
+  hasImage "$STORAGE/windows.img"
+}
+
+hasInstalledDisk() {
+
+  hasData || hasSystemImage
+}
+
+hasCompletedInstall() {
+
+  hasSystemImage && return 0
+  hasData && [ -f "$STORAGE/windows.boot" ]
 }
 
 needsExtraction() {
