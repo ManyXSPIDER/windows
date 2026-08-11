@@ -1103,6 +1103,18 @@ supportsSIF() {
   return 1
 }
 
+supportsACPI() {
+
+  local id="$1"
+
+  case "${id,,}" in
+    "win9"* | "winnt4" )
+      return 1 ;;
+  esac
+
+  return 0
+}
+
 supportsBootKey() {
 
   local id="$1"
