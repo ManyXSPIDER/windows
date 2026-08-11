@@ -1131,6 +1131,52 @@ createWin9xBootImage() {
 
   rm -rf -- "$cab_temp" || :
 
+  # The largest part of the graphical Setup copy phase is not raw disk I/O: the
+  # guest repeatedly opens the main WIN98_*.CAB files, decompresses their
+  # contents with 1990s-era code, and then writes thousands of small files back
+  # to the same virtual disk. Do that decompression once on the host instead.
+  #
+  # Keep the original cabinets on the generated disk as a complete fallback for
+  # optional components and Setup bookkeeping. We only add loose copies of the
+  # main Windows payload next to them. Win9x Setup checks its source directory
+  # for a loose file before retrieving the same file from a cabinet, so this can
+  # skip most guest-side decompression without changing which Setup program runs.
+  #
+  # Restrict extraction to WIN98_*.CAB. Flattening every CAB on OEM media would
+  # be unsafe because separate driver/component cabinet groups can contain the
+  # same filename with different intended versions. The main WIN98 cabinet set
+  # is the bulk OS payload and is the useful, low-risk optimization target.
+  local expanded="$temp/expanded"
+  local -a win98_cabs=() expanded_files=()
+
+  mapfile -d '' win98_cabs < <(
+    find "$dir" -type f -iname 'WIN98_*.CAB' -print0 | sort -zV
+  )
+
+  find_pid=$!
+
+  if ! wait "$find_pid"; then
+    rm -f -- "$tmp"
+    error "Failed to enumerate Windows 98 main setup cabinets!"
+    return 1
+  fi
+
+  if (( ${#win98_cabs[@]} > 0 )); then
+
+    rm -rf -- "$expanded" || return 1
+    mkdir -p "$expanded" || return 1
+
+    # -s limits cabextract to the explicitly supplied main cabinets. Without it,
+    # a spanning cabinet is allowed to pull in a neighbouring driver/component
+    # cabinet automatically, which would defeat the careful scope above. -L is
+    # harmless on FAT and makes collisions/case differences deterministic.
+    if ! cabextract -q -L -s -d "$expanded" "${win98_cabs[@]}" >/dev/null 2>&1; then
+      rm -rf -- "$expanded" || :
+      warn "Failed to pre-expand Windows 98 setup cabinets, using compressed setup files instead."
+    fi
+
+  fi
+
   {
     printf '%s\n' \
       '[Options]' \
@@ -1176,6 +1222,36 @@ createWin9xBootImage() {
     fi
 
   done
+
+  # Overlay the host-expanded main cabinet payload only after the original WIN98
+  # directory has been copied. Keep each mcopy invocation bounded so a media set
+  # containing thousands of files cannot hit the host's command-line size limit.
+  # The original CABs remain in place underneath these loose files.
+  if [ -d "$expanded" ]; then
+
+    mapfile -d '' expanded_files < <(
+      find "$expanded" -type f -print0
+    )
+
+    find_pid=$!
+
+    if ! wait "$find_pid"; then
+      rm -f -- "$tmp"
+      error "Failed to enumerate pre-expanded Windows 98 setup files!"
+      return 1
+    fi
+
+    local index count=${#expanded_files[@]}
+
+    for (( index=0; index<count; index+=256 )); do
+      if ! MTOOLSRC="$config" mcopy -Q -o "${expanded_files[@]:index:256}" w:/WIN98/; then
+        rm -f -- "$tmp"
+        error "Failed to add pre-expanded Windows 98 setup files!"
+        return 1
+      fi
+    done
+
+  fi
 
   {
     printf '%s\n' \
@@ -1256,10 +1332,30 @@ prepareWin9xInstall() {
     batchKey=$(escapeSIFValue "$KEY") || return 1
   fi
 
-  # Win98 cannot reliably initialize with large amounts of RAM. Let Setup
-  # write the compatibility limit into SYSTEM.INI itself via UpdateInis, so the
-  # QEMU RAM setting does not need to be changed or persisted. MaxPhysPage is a
-  # hexadecimal count of 4 KiB pages: 0x20000 pages limits Windows to 512 MiB.
+  # Win98 can fail on its first protected-mode start before MSBATCH.INF's
+  # [Install] directives have had a chance to update SYSTEM.INI. Temporarily cap
+  # only this installation process at 512 MiB so Setup can reach that phase. Do
+  # not persist the cap: on later container starts the user's normal RAM_SIZE is
+  # restored, while SYSTEM.INI limits what Win98 itself actually uses.
+  #
+  # RAM_SIZE has already been normalized by the base memory code before Windows
+  # media preparation. Keep an explicitly smaller fixed allocation untouched;
+  # dynamic "max"/"half" values are capped because their resolved size can be
+  # far beyond what Win98 can initialize with.
+  local ramBytes=0
+
+  case "${RAM_SIZE,,}" in
+    "" | "max" | "half" )
+      RAM_SIZE="512M" ;;
+    * )
+      ramBytes=$(numfmt --from=iec "$RAM_SIZE") || return 1
+      (( ramBytes > 536870912 )) && RAM_SIZE="512M" ;;
+  esac
+
+  # Once Setup is running safely, make the workaround permanent inside Windows.
+  # MaxPhysPage is a hexadecimal count of 4 KiB pages, so 0x20000 caps visible
+  # physical memory at 512 MiB. VCache sizes itself from installed physical RAM
+  # and can exhaust Win9x's system arena independently, so cap it to 64 MiB too.
   {
     printf '%s\n' \
       '[BatchSetup]' \
@@ -1275,6 +1371,7 @@ prepareWin9xInstall() {
       '' \
       '[Win9x.Memory]' \
       '%10%\system.ini,386Enh,,"MaxPhysPage=20000"' \
+      '%10%\system.ini,vcache,,"MaxFileCache=65536"' \
       '' \
       '[Setup]' \
       'Express=1' \
