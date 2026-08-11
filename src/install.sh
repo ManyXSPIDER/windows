@@ -81,9 +81,7 @@ selectWindowsImage() {
 
     if ! needsExtraction "$iso"; then
 
-      if ! supportsUnattended "$DETECTED" || supportsXML "$DETECTED"; then
-        return 0
-      fi
+      needsPreparation "$DETECTED" || return 0
 
     fi
 
@@ -779,6 +777,20 @@ needsExtraction() {
   local iso="$1"
 
   enabled "${UNPACK:-}" || [[ "${iso,,}" == *.esd ]]
+}
+
+needsPreparation() {
+
+  local id="$1"
+
+  supportsSIF "$id" && return 0
+
+  case "${id,,}" in
+    "win9"* )
+      supportsUnattended "$id" && return 0 ;;
+  esac
+
+  return 1
 }
 
 useOriginalImage() {
