@@ -1643,8 +1643,8 @@ getLink4() {
       ;;
     "win98" )
       size=652738560
-      sum="5e3e7b7c6a3cf466da60361ba8d5e1640e50822c0fc7c5b8dab94c86cd6feac7"
-      url="windows-98-se-rtm/Win98%20SE.iso"
+      sum="2adfb46df8a9c7bbd2f67bff07461cc2f9d9ec8e01f0e112cb044c9e3e62f607"
+      url="WIN_98SE_RUS/en_windows_98se_115_oem.iso"
       ;;
     "win95" )
       size=618229760
