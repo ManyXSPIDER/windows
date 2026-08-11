@@ -1136,11 +1136,10 @@ createWin9xBootImage() {
   # contents with 1990s-era code, and then writes thousands of small files back
   # to the same virtual disk. Do that decompression once on the host instead.
   #
-  # Keep the original cabinets on the generated disk as a complete fallback for
-  # optional components and Setup bookkeeping. We only add loose copies of the
-  # main Windows payload next to them. Win9x Setup checks its source directory
-  # for a loose file before retrieving the same file from a cabinet, so this can
-  # skip most guest-side decompression without changing which Setup program runs.
+  # Add loose copies of the main Windows payload to the generated disk. When
+  # host expansion succeeds, the matching WIN98_*.CAB files are removed again
+  # below. This deliberately leaves Setup no compressed fallback for those files,
+  # so a successful installation proves that the loose source is actually used.
   #
   # Restrict extraction to WIN98_*.CAB. Flattening every CAB on OEM media would
   # be unsafe because separate driver/component cabinet groups can contain the
@@ -1223,10 +1222,32 @@ createWin9xBootImage() {
 
   done
 
+  # If the host successfully expanded the main Windows cabinets, remove those
+  # same cabinets from the generated FAT32 source before adding the loose files.
+  # Do this only after the complete ISO tree has been copied so the normal copy
+  # path remains unchanged, and only for cabinets we actually expanded. Keeping
+  # PRECOPY and all other driver/component cabinets untouched preserves the rest
+  # of the original Setup source while making this experiment conclusive.
+  if [ -d "$expanded" ]; then
+
+    local cab relative
+
+    for cab in "${win98_cabs[@]}"; do
+      relative="${cab#"$dir"/}"
+
+      if ! MTOOLSRC="$config" mdel "w:/$relative"; then
+        rm -f -- "$tmp"
+        error "Failed to remove pre-expanded Windows 98 setup cabinet: $relative"
+        return 1
+      fi
+    done
+
+  fi
+
   # Overlay the host-expanded main cabinet payload only after the original WIN98
-  # directory has been copied. Keep each mcopy invocation bounded so a media set
-  # containing thousands of files cannot hit the host's command-line size limit.
-  # The original CABs remain in place underneath these loose files.
+  # directory has been copied and its matching main cabinets have been removed.
+  # Keep each mcopy invocation bounded so a media set containing thousands of
+  # files cannot hit the host's command-line size limit.
   if [ -d "$expanded" ]; then
 
     mapfile -d '' expanded_files < <(
