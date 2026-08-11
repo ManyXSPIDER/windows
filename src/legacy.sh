@@ -1132,24 +1132,25 @@ createWin9xBootImage() {
   rm -rf -- "$cab_temp" || :
 
   # The largest part of the graphical Setup copy phase is not raw disk I/O: the
-  # guest repeatedly opens the main WIN98_*.CAB files, decompresses their
-  # contents with 1990s-era code, and then writes thousands of small files back
+  # guest repeatedly opens the numbered WIN98_XX.CAB payload files,
+  # decompresses them with 1990s-era code, and writes thousands of small files back
   # to the same virtual disk. Do that decompression once on the host instead.
   #
   # Add loose copies of the main Windows payload to the generated disk. When
-  # host expansion succeeds, the matching WIN98_*.CAB files are removed again
-  # below. This deliberately leaves Setup no compressed fallback for those files,
+  # host expansion succeeds, those numbered WIN98_XX.CAB files are removed
+  # again below. This deliberately leaves Setup no compressed fallback for them,
   # so a successful installation proves that the loose source is actually used.
   #
-  # Restrict extraction to WIN98_*.CAB. Flattening every CAB on OEM media would
-  # be unsafe because separate driver/component cabinet groups can contain the
-  # same filename with different intended versions. The main WIN98 cabinet set
-  # is the bulk OS payload and is the useful, low-risk optimization target.
+  # Restrict extraction to the numbered WIN98_XX.CAB payload set. Flattening
+  # every CAB on OEM media would be unsafe because separate driver/component
+  # cabinet groups can contain the same filename with different intended versions.
+  # Keep special cabinets such as WIN98_OL.CAB intact because Setup may request
+  # the cabinet itself later in the installation.
   local expanded="$temp/expanded"
   local -a win98_cabs=() expanded_files=()
 
   mapfile -d '' win98_cabs < <(
-    find "$dir" -type f -iname 'WIN98_*.CAB' -print0 | sort -zV
+    find "$dir" -type f -iname 'WIN98_[0-9][0-9].CAB' -print0 | sort -zV
   )
 
   find_pid=$!
