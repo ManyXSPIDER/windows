@@ -1372,6 +1372,13 @@ prepareWin9xInstall() {
       '' \
       '[Install]' \
       'UpdateInis=Win9x.SystemIni,Win9x.SystemCb' \
+      'AddReg=OPKInstall' \
+      '' \
+      '[OPKInstall]' \
+      'HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","ProductId",,"12345-OEM-1234567-12345"' \
+      'HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","ProductKey",,"CDKey"' \
+      "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\",\"RegisteredOwner\",,\"$batchUsername\"" \
+      "HKLM,\"SOFTWARE\Microsoft\Windows\CurrentVersion\",\"RegisteredOrganization\",,\"$batchOrganization\"" \
       '' \
       '[Win9x.SystemIni]' \
       '%10%\system.ini,386Enh,,"MaxPhysPage=20000"' \
